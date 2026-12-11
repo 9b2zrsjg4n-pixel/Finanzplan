@@ -84,6 +84,7 @@
       ["datum", ["datum", "monat", "eingang"]], ["name", ["art", "bezeichnung", "einnahme", "name", "was", "posten", "von", "arbeitgeber"]]],
     steuern: [["quelle", ["quelle", "beleg"]], ["status", ["status", "vorhanden"]], ["woher", ["woher", "bemerkung", "notiz", "hinweis", "kommentar"]],
       ["punkt", ["punkt", "unterlage", "dokument", "thema", "was", "position"]]],
+    budget: [["quelle", ["quelle", "beleg", "notiz"]], ["bereich", ["bereich"]], ["betrag", ["pro monat", "betrag", "chf", "budget"]], ["name", ["topf", "kategorie", "name", "was", "posten", "bezeichnung"]]],
     firma: [["quelle", ["quelle", "beleg"]], ["status", ["status"]], ["kategorie", ["kategorie"]], ["art", ["art", "typ"]], ["jahr", ["pro jahr", "jahreskosten"]],
       ["betrag", ["betrag", "chf"]], ["rhythmus", ["rhythmus", "intervall"]], ["datum", ["fallig", "datum", "verlangerung"]],
       ["name", ["absender", "bezeichnung", "name", "kunde", "anbieter", "posten", "was"]]]
@@ -113,7 +114,11 @@
     });
   }
   function fromWorkbook(wb, fileDate) {
-    var D = { meta: { demo: false, updated: iso(fileDate || today()), source: "Finanzen.xlsx" }, rechnungen: [], abos: [], einnahmen: [], steuern: [], firma: [] };
+    var D = { meta: { demo: false, updated: iso(fileDate || today()), source: "Finanzen.xlsx" }, rechnungen: [], abos: [], einnahmen: [], steuern: [], firma: [], budget: [] };
+    rowsOf(findSheet(wb, ["budget", "topf", "topfe"]), SPEC.budget).forEach(function (r) {
+      if (!String(r.name || "").trim()) return;
+      D.budget.push({ name: clean(r.name), betrag: parseAmount(r.betrag), quelle: clean(r.quelle), bereich: bereichOf(r.bereich, "privat") });
+    });
     rowsOf(findSheet(wb, ["rechnung"]), SPEC.rechnungen).forEach(function (r) {
       if (!String(r.absender || "").trim() && r.betrag === "") return;
       D.rechnungen.push({ absender: clean(r.absender) || "prüfen", kategorie: clean(r.kategorie), betrag: parseAmount(r.betrag), faellig: (parseDate(r.faellig) && iso(parseDate(r.faellig))) || "", status: statusOf(r.status), quelle: clean(r.quelle), bereich: bereichOf(r.bereich, "privat") });
@@ -145,7 +150,7 @@
 
   /* Firma-Zeilen in die Register einsortieren */
   function expand(D) {
-    var R = { meta: D.meta, rechnungen: D.rechnungen.slice(), abos: D.abos.slice(), einnahmen: D.einnahmen.slice(), steuern: D.steuern, firma: D.firma };
+    var R = { meta: D.meta, rechnungen: D.rechnungen.slice(), abos: D.abos.slice(), einnahmen: D.einnahmen.slice(), steuern: D.steuern, firma: D.firma, budget: (D.budget || []).slice() };
     D.firma.forEach(function (f) {
       var a = norm(f.art);
       if (/rechnung|ausgabe|beleg/.test(a)) R.rechnungen.push({ absender: f.name, kategorie: f.kategorie, betrag: f.betrag, faellig: f.datum, status: statusOf(f.status), quelle: f.quelle, bereich: "firma" });
@@ -203,6 +208,11 @@
         { art: "Abo", name: "Webseite & Domain", kategorie: "Software", betrag: 15, rhythmus: "monatlich", jahr: 180, datum: "", status: "", quelle: Q },
         { art: "Einnahme", name: "Auftrag Kundin (Firma)", kategorie: "", betrag: 1200, rhythmus: "einmalig", jahr: null, datum: o(-30), status: "bezahlt", quelle: Q }
       ],
+      budget: [
+        { name: "Tanken", betrag: 150, quelle: Q, bereich: "privat" },
+        { name: "Lebensmittel", betrag: 450, quelle: Q, bereich: "privat" },
+        { name: "Freizeit & Ausgang", betrag: 200, quelle: Q, bereich: "privat" }
+      ],
       _demoExpanded: true
     };
   }
@@ -217,8 +227,9 @@
       var f = p.f, tag = { pending: true, pid: p.id, saved: !!p.exportedAt };
       if (p.t === "rechnung") D.rechnungen.push(Object.assign({ absender: f.name, kategorie: f.kategorie, betrag: f.betrag, faellig: f.datum, status: f.status || "offen", quelle: f.quelle, bereich: p.bereich }, tag));
       else if (p.t === "abo") { var fa = factor(f.rhythmus); D.abos.push(Object.assign({ name: f.name, kategorie: f.kategorie || "Übrige", betrag: f.betrag, rhythmus: f.rhythmus, jahr: f.betrag != null && fa != null ? f.betrag * fa : null, verl: f.datum, frist: f.frist, quelle: f.quelle, bereich: p.bereich }, tag)); }
+      else if (p.t === "topf") (D.budget = D.budget || []).push(Object.assign({ name: f.name, betrag: f.betrag, quelle: f.quelle, bereich: p.bereich }, tag));
       else if (p.t === "einnahme") D.einnahmen.push(Object.assign({ name: f.name, betrag: f.betrag, rhythmus: f.rhythmus, datum: f.datum, quelle: f.quelle, bereich: p.bereich }, tag));
-      if (p.bereich === "firma") D.firma.push(Object.assign({ art: p.t === "rechnung" ? "Rechnung" : p.t === "abo" ? "Abo" : "Einnahme", name: f.name, kategorie: f.kategorie, betrag: f.betrag, rhythmus: f.rhythmus, datum: f.datum, status: f.status || "", quelle: f.quelle }, tag));
+      if (p.bereich === "firma" && p.t !== "topf") D.firma.push(Object.assign({ art: p.t === "rechnung" ? "Rechnung" : p.t === "abo" ? "Abo" : "Einnahme", name: f.name, kategorie: f.kategorie, betrag: f.betrag, rhythmus: f.rhythmus, datum: f.datum, status: f.status || "", quelle: f.quelle }, tag));
     });
   }
   var RAW, D, filter = localStorage.getItem(FILTER_KEY) || "privat", tab = "home";
@@ -315,6 +326,7 @@
       '<button class="tile' + (c.overdue.length ? " alert" : "") + '" data-go="rech"><div class="t">' + (c.overdue.length ? "⚠︎ " : "") + 'Überfällig</div><div class="v num">' + c.overdue.length + '</div><div class="s">' + (c.overdue.length ? "sofort ansehen" : "alles im grünen") + "</div></button>" +
       '<button class="tile" data-go="rech"><div class="t">Offen</div><div class="v num">' + c.open.length + '</div><div class="s num">CHF ' + chfShort(c.openSum) + "</div></button>" +
       '<button class="tile" data-go="abos"><div class="t">Abos</div><div class="v num">' + D.abos.filter(inF).length + '</div><div class="s">Fixkosten</div></button></div>';
+    if (filter !== "firma") h += renderBudget();
     h += '<div class="grid two">';
     // due
     h += '<section class="card"><h2>Nächste 60 Tage <span class="hint">' + c.due.length + " Einträge</span></h2>";
@@ -526,6 +538,7 @@
       else if (t.dataset.act === "close") sheet(false);
       else if (t.dataset.act === "pick") $("#file").click();
       else if (t.dataset.act === "add") openAdd();
+      else if (t.dataset.act === "addtopf") { addType = "topf"; openAdd(); }
       else if (t.dataset.act === "beleg") openBeleg(t.dataset.key);
       else if (t.dataset.act === "attach") { attachKey = t.dataset.key; $("#attach-file").click(); }
       else if (t.dataset.act === "vclose") { $("#viewer").classList.remove("on"); }
@@ -614,6 +627,59 @@
       : '<button class="chip clip add" data-act="attach" data-key="' + esc(k) + '">＋ Beleg</button>';
   }
 
+  /* ---------------- Monatsbudget ---------------- */
+  function budget() {
+    var t = today(), ein = D.einnahmen.filter(inF), abos = D.abos.filter(inF);
+    var income = 0, incUnknown = 0;
+    ein.forEach(function (e) { var f = factor(e.rhythmus); if (f && e.betrag != null) income += e.betrag * f / 12; else if (f !== 0) incUnknown++; });
+    var fix = 0, res = [], resAvg = 0, unknown = [];
+    abos.forEach(function (a) {
+      var f = factor(a.rhythmus);
+      if (a.betrag == null || f == null) { unknown.push(a.name); return; }
+      if (f === 12 || f === 52) { fix += f === 12 ? a.betrag : a.betrag * 52 / 12; return; }
+      if (f === 0) return;
+      var avg = a.betrag * f / 12, v = fromIso(a.verl), months = null, now = avg;
+      if (v) { months = Math.max(1, (v.getFullYear() - t.getFullYear()) * 12 + v.getMonth() - t.getMonth()); now = Math.max(avg, a.betrag / months); }
+      resAvg += avg;
+      res.push({ n: a.name, betrag: a.betrag, rh: a.rhythmus, v: v, months: months, avg: avg, now: now });
+    });
+    D.rechnungen.filter(inF).forEach(function (r) {
+      if (r.status === "bezahlt" || r.betrag == null) return; var d = fromIso(r.faellig); if (!d || d < t) return;
+      var months = Math.max(1, (d.getFullYear() - t.getFullYear()) * 12 + d.getMonth() - t.getMonth());
+      if (months <= 1) return; // diesen Monat: aus dem laufenden Budget
+      res.push({ n: r.absender, betrag: r.betrag, rh: "einmalig", v: d, months: months, avg: 0, now: r.betrag / months, once: true });
+    });
+    res.sort(function (a, b) { return b.now - a.now; });
+    var resNow = res.reduce(function (s, x) { return s + x.now; }, 0);
+    var pots = (D.budget || []).filter(inF), potSum = pots.reduce(function (s, p) { return s + (p.betrag || 0); }, 0);
+    return { income: income, incUnknown: incUnknown, fix: fix, res: res, resNow: resNow, resAvg: resAvg, pots: pots, potSum: potSum, free: income - fix - resNow - potSum, unknown: unknown };
+  }
+  function renderBudget() {
+    var B = budget();
+    var h = '<section class="card budget"><h2>Monatsbudget <span class="hint">pro Monat</span></h2>';
+    if (!B.income) h += '<div class="banner" style="margin:0 0 12px">Keine regelmässigen Einnahmen gefunden. Trage deinen Lohn im Blatt «Einnahmen» mit Rhythmus «monatlich» ein. Bis dahin: <b>prüfen</b>.</div>';
+    var segs = [["Fixkosten", B.fix, "var(--s1)"], ["Zur Seite legen", B.resNow, "var(--s2)"], ["Budget-Töpfe", B.potSum, "var(--s3)"], ["Frei für dich", Math.max(0, B.free), "var(--s4)"]];
+    var tot = Math.max(B.income, B.fix + B.resNow + B.potSum) || 1;
+    h += '<div class="free"><div class="fl">Frei für dich</div><div class="fv num' + (B.free < 0 ? " neg" : "") + '">CHF ' + chfShort(B.free) + '</div><div class="fs">von CHF ' + chfShort(B.income) + " Einnahmen im Monat</div></div>";
+    h += '<div class="stack">' + segs.filter(function (s) { return s[1] > 0; }).map(function (s) { return '<i style="flex:' + s[1] / tot + ";background:" + s[2] + '" data-tip="' + s[0] + ": CHF " + chfShort(s[1]) + '"></i>'; }).join("") + "</div>";
+    h += '<ul class="legend blg">' + segs.map(function (s, i) { return '<li><span class="sw" style="background:' + s[2] + '"></span><span>' + s[0] + '</span><span class="v num">' + (i === 3 && B.free < 0 ? "− " + chfShort(-B.free) : chfShort(s[1])) + "</span></li>"; }).join("") + "</ul>";
+    if (B.free < 0) h += '<div class="warnline">⚠︎ Es fehlen CHF ' + chfShort(-B.free) + " pro Monat. Prüfe Töpfe oder Abos.</div>";
+    // Rücklagen
+    h += '<details class="bd"><summary><span>Zur Seite legen</span><b class="num">CHF ' + chfShort(B.resNow) + " / Monat</b></summary>" +
+      '<p class="mini">Für Zahlungen, die nicht jeden Monat kommen (Jahresprämien, Steuern …). So viel pro Monat aufs Sparkonto, damit bei Fälligkeit alles da ist. Langfristig im Schnitt CHF ' + chfShort(B.resAvg) + " pro Monat.</p>" +
+      (B.res.length ? '<ul class="plist">' + B.res.map(function (x) {
+        return "<li><span>" + esc(x.n) + "<small>CHF " + chfShort(x.betrag) + " · " + esc(x.rh) + (x.v ? " · fällig " + MON[x.v.getMonth()] + " " + x.v.getFullYear() + " (in " + x.months + " Mt.)" : " · Datum fehlt, Schnitt gerechnet") + '</small></span><span class="num">' + chf(x.now) + "</span></li>";
+      }).join("") + "</ul>" : '<div class="empty">Keine unregelmässigen Zahlungen.</div>') + "</details>";
+    // Töpfe
+    h += '<details class="bd"><summary><span>Budget-Töpfe</span><b class="num">CHF ' + chfShort(B.potSum) + " / Monat</b></summary>" +
+      (B.pots.length ? '<ul class="plist">' + B.pots.map(function (p) { return "<li><span>" + esc(p.name) + (p.pending ? "<small>neu in der App</small>" : p.quelle ? "<small>" + esc(p.quelle) + "</small>" : "") + '</span><span class="num">' + chf(p.betrag) + "</span></li>"; }).join("") + "</ul>"
+        : '<div class="empty">Noch keine Töpfe. Lege sie im Blatt «Budget» in Finanzen.xlsx an (Topf, Betrag pro Monat) oder hier mit ＋.</div>') +
+      '<button class="btn ghost" data-act="addtopf" style="margin-top:8px">＋ Topf hinzufügen (z.B. Tanken)</button></details>';
+    if (B.unknown.length) h += '<div class="mini" style="margin-top:8px">Nicht eingerechnet, Betrag oder Rhythmus fehlt: ' + B.unknown.map(esc).join(", ") + " (prüfen)</div>";
+    h += '<div class="mini" style="margin-top:6px">Rechnungen, die diesen Monat fällig sind, zahlst du aus dem laufenden Monat. Keine Finanzberatung.</div></section>';
+    return h;
+  }
+
   /* ---------------- Zahlungsplan ---------------- */
   function plan() {
     var t = today(), start = new Date(t.getFullYear(), t.getMonth(), 1), months = [];
@@ -656,6 +722,7 @@
   var FORMS = {
     rechnung: [["name", "Absender", "text", "z.B. Krankenkasse"], ["betrag", "Betrag in CHF", "num"], ["datum", "Fällig am", "date"], ["status", "Status", "sel", ["offen", "bezahlt", "prüfen"]], ["kategorie", "Kategorie", "text", "z.B. Versicherung"], ["quelle", "Quelle / Notiz", "text", "z.B. Brief vom 3.12."]],
     abo: [["name", "Name", "text", "z.B. Fitness"], ["betrag", "Betrag in CHF", "num"], ["rhythmus", "Rhythmus", "sel", ["monatlich", "quartalsweise", "halbjährlich", "jährlich"]], ["kategorie", "Kategorie", "text", "z.B. Freizeit & Abos"], ["datum", "Nächste Verlängerung", "date"], ["frist", "Kündigungsfrist", "text", "z.B. 3 Monate"], ["quelle", "Quelle / Notiz", "text", ""]],
+    topf: [["name", "Budget-Topf", "text", "z.B. Tanken"], ["betrag", "Betrag pro Monat in CHF", "num"], ["quelle", "Notiz", "text", ""]],
     einnahme: [["name", "Bezeichnung", "text", "z.B. Amazon KDP"], ["betrag", "Betrag in CHF", "num"], ["rhythmus", "Rhythmus", "sel", ["einmalig", "monatlich", "jährlich"]], ["datum", "Datum", "date"], ["quelle", "Quelle / Notiz", "text", ""]]
   };
   function renderForm() {
@@ -680,7 +747,7 @@
     setPending(list);
     attach(rowKey(addType, f.name, f.betrag), bf).then(function () { $("#add-file").value = ""; $("#add-file-name").textContent = "Foto oder PDF wählen"; load(); render(); sheetClose(); toast("✓ Gespeichert" + (bf ? " mit Beleg" : "") + ". Denk ans Sichern für die Tabelle."); });
   }
-  var REG = { rechnung: "Rechnungen", abo: "Abos & Fixkosten", einnahme: "Einnahmen" };
+  var REG = { rechnung: "Rechnungen", abo: "Abos & Fixkosten", einnahme: "Einnahmen", topf: "Budget" };
     function exportPending() {
     var list = getPending();
     if (!list.length) { toast("Nichts Neues zum Sichern."); return; }
@@ -691,8 +758,9 @@
       eintraege: list.map(function (p) {
         var f = p.f, row = p.t === "rechnung" ? { "Absender": f.name, "Betrag in CHF": f.betrag, "fällig am": f.datum, "Status": f.status, "Kategorie": f.kategorie, "Quelle": f.quelle }
           : p.t === "abo" ? { "Name": f.name, "Kategorie": f.kategorie, "Betrag": f.betrag, "Rhythmus": f.rhythmus, "Kosten pro Jahr": f.betrag != null && factor(f.rhythmus) ? f.betrag * factor(f.rhythmus) : null, "nächste Verlängerung": f.datum, "Kündigungsfrist": f.frist, "Quelle": f.quelle }
+          : p.t === "topf" ? { "Topf": f.name, "Betrag pro Monat": f.betrag, "Quelle": f.quelle }
           : { "Bezeichnung": f.name, "Betrag": f.betrag, "Rhythmus": f.rhythmus, "Datum": f.datum, "Quelle": f.quelle };
-        return { id: p.id, blatt: p.bereich === "firma" ? "Firma bomela" : REG[p.t], art: p.bereich === "firma" ? { rechnung: "Rechnung", abo: "Abo", einnahme: "Einnahme" }[p.t] : undefined, bereich: p.bereich, erfasst: p.createdAt, werte: row };
+        return { id: p.id, blatt: p.bereich === "firma" && p.t !== "topf" ? "Firma bomela" : REG[p.t], art: p.bereich === "firma" && p.t !== "topf" ? { rechnung: "Rechnung", abo: "Abo", einnahme: "Einnahme" }[p.t] : undefined, bereich: p.bereich, erfasst: p.createdAt, werte: row };
       }) };
     var name = "Finanzen-Neu-" + iso(today()) + "-" + String(new Date().getHours()).padStart(2, "0") + String(new Date().getMinutes()).padStart(2, "0") + ".json";
     var blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });

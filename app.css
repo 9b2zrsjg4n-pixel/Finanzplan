@@ -234,3 +234,22 @@ html,body{overflow-x:hidden}
 .plist small{display:block;color:var(--ink-3);font-size:11px}
 .plist li.over{color:var(--bad)}
 .card .mini{font-size:11.5px;color:var(--ink-3);line-height:1.4}
+
+/* Budget */
+.budget{margin-bottom:14px}
+.free{background:linear-gradient(150deg,#f0edfc,#fffaf3);border-radius:18px;padding:14px 16px;margin-bottom:12px}
+.free .fl{font-size:12px;font-weight:700;color:#4b3ca8;text-transform:uppercase;letter-spacing:.1em}
+.free .fv{font-family:var(--serif);font-size:36px;margin-top:2px}
+.free .fv.neg{color:var(--bad)}
+.free .fs{font-size:12px;color:var(--ink-2)}
+.stack{display:flex;gap:2px;height:14px;border-radius:8px;overflow:hidden;margin:4px 0 10px}
+.stack i{display:block;height:100%;min-width:3px}
+.blg li{cursor:default}
+.warnline{background:var(--bad-soft);color:var(--bad);font-weight:600;font-size:13px;border-radius:12px;padding:9px 12px;margin:8px 0}
+details.bd{border-top:1px solid var(--sand);padding:10px 2px 2px;margin-top:6px}
+details.bd summary{list-style:none;display:flex;justify-content:space-between;align-items:center;cursor:pointer;font-weight:650;font-size:14.5px}
+details.bd summary::-webkit-details-marker{display:none}
+details.bd summary span::before{content:"›";display:inline-block;margin-right:8px;color:var(--wine);transition:transform .2s}
+details.bd[open] summary span::before{transform:rotate(90deg)}
+details.bd summary b{font-family:var(--serif);font-weight:600}
+details.bd .mini{margin:8px 2px}
