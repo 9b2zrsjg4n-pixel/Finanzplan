@@ -1081,7 +1081,7 @@
     kk: [["name", "Arzt / Leistung", "text", "z.B. Zahnarzt"], ["betrag", "Rechnungsbetrag in CHF", "num"], ["datum", "Datum der Rechnung", "date"], ["status", "Status", "sel", ["noch schicken", "eingeschickt", "zurück"]], ["quelle", "Notiz", "text", ""]],
     ziel: [["name", "Sparziel", "text", "z.B. Ferien Kroatien"], ["betrag", "Zielbetrag in CHF", "num"], ["gespart", "Schon gespart in CHF", "text", "0"], ["datum", "Bis wann", "date"], ["quelle", "Notiz", "text", ""]],
     topf: [["name", "Budget-Topf", "text", "z.B. Tanken"], ["betrag", "Betrag pro Monat in CHF", "num"], ["quelle", "Notiz", "text", ""]],
-    einnahme: [["name", "Bezeichnung", "text", "z.B. Amazon KDP"], ["betrag", "Betrag in CHF", "num"], ["rhythmus", "Rhythmus", "sel", ["einmalig", "monatlich", "jährlich"]], ["datum", "Datum", "date"], ["quelle", "Quelle / Notiz", "text", ""]]
+    einnahme: [["name", "Bezeichnung", "text", "z.B. Lohn"], ["betrag", "Betrag in CHF", "num"], ["rhythmus", "Rhythmus", "sel", ["einmalig", "monatlich", "jährlich"]], ["datum", "Datum", "date"], ["quelle", "Quelle / Notiz", "text", ""]]
   };
   function renderForm() {
     $$("[data-addtype]").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.addtype === addType); });
