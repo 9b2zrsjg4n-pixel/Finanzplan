@@ -298,3 +298,5 @@ details.bd .mini{margin:8px 2px}
 .tick:active{background:var(--good);border-color:var(--good)}
 .ti{text-align:center}
 .tt{border:0;background:none;text-align:left;font-size:14px;line-height:1.35;color:var(--ink);padding:0;cursor:pointer}
+
+.brand-mark{background:linear-gradient(160deg,#6e2858,#3a1230)}
