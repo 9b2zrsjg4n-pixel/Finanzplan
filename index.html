@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=79e2faffa0">
+<link rel="stylesheet" href="app.css?v=67ef67702f">
 </head>
 <body>
 <header class="top">
@@ -38,14 +38,16 @@
   <div class="view" id="v-firma"></div>
   <div class="view" id="v-kk"></div>
   <div class="view" id="v-check"></div>
+  <div class="view" id="v-ziele"></div>
+  <div class="view" id="v-mehr"></div>
 </main>
 <nav class="tabbar" aria-label="Register">
   <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>Übersicht</button>
   <button data-tab="rech"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span class="badge" id="badge" style="display:none"></span>Rechnungen</button>
   <button data-tab="abos"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>Abos</button>
-  <button data-tab="ein"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6 4 4 7-7"/><path d="M15 8h6v6"/></svg>Einnahmen</button>
-  <button data-tab="tax"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Steuern</button>
-  <button data-tab="firma"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg>Firma</button>
+  <button data-tab="kk"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/><path d="M12 9v5M9.5 11.5h5"/></svg><span class="badge" id="badge-kk" style="display:none"></span>Kranken&shy;kasse</button>
+  <button data-tab="ziele"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor"/></svg>Sparziele</button>
+  <button data-tab="mehr"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>Mehr</button>
 </nav>
 <div class="sheet-bg" id="sheet-bg" data-act="close"></div>
 <section class="sheet" id="sheet" aria-label="Daten">
@@ -89,6 +91,12 @@
   <button class="btn primary" data-act="goalsave">Speichern</button>
   <button class="btn ghost" data-act="close">Abbrechen</button>
 </section>
+<section class="sheet" id="fixsheet" aria-label="Ergänzen">
+  <div class="grab"></div>
+  <h3 id="fix-t">Ergänzen</h3>
+  <p id="fix-info"></p>
+  <div id="fix-body"></div>
+</section>
 <div class="lock" id="lock" role="dialog" aria-label="Code-Sperre">
   <div class="lock-in">
     <div class="brand-mark big"><svg viewBox="0 0 24 24" width="66%" height="66%" aria-hidden="true"><g transform="rotate(-8 12 12)"><rect x="2.5" y="6.5" width="19" height="11" rx="2" fill="#e8dccb"/><rect x="4" y="8" width="16" height="8" rx="1.2" fill="none" stroke="#7c4868" stroke-width=".8"/><circle cx="12" cy="12" r="2.4" fill="none" stroke="#7c4868" stroke-width=".9"/><circle cx="12" cy="12" r="1" fill="#7c4868"/></g></svg></div>
@@ -107,6 +115,6 @@
 <div class="toast" id="toast"></div>
 <div class="tip" id="tip"></div>
 <script src="xlsx.mini.min.js"></script>
-<script src="app.js?v=79e2faffa0"></script>
+<script src="app.js?v=67ef67702f"></script>
 </body>
 </html>

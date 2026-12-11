@@ -280,11 +280,20 @@
   function getChanges() { try { return JSON.parse(localStorage.getItem(CHG) || "{}"); } catch (e) { return {}; } }
   function setChange(key, feld, wert, info) { var c = getChanges(); c[key + "#" + feld] = { key: key, feld: feld, wert: wert, info: info, at: new Date().toISOString() }; localStorage.setItem(CHG, JSON.stringify(c)); }
   function applyChanges() {
-    var c = getChanges();
-    (D.kk || []).forEach(function (k) { var x = c[pendKey("kk", k.name, k.betrag) + "#status"]; if (x) { k.status = x.wert; k.changed = true; } });
-    D.abos.forEach(function (a) { var x = c[pendKey("abo", a.name, a.betrag) + "#check"]; a.check = x ? x.wert : ""; });
-    (D.ziele || []).forEach(function (z) { var x = c[pendKey("ziel", z.name, z.ziel) + "#gespart"]; if (x) { z.gespart = x.wert; z.changed = true; } });
+    var c = getChanges(), byKey = {};
+    Object.keys(c).forEach(function (k) { var x = c[k]; (byKey[x.key] = byKey[x.key] || []).push(x); });
+    function ap(type, arr, nf, af) {
+      arr.forEach(function (it) {
+        var L = byKey[pendKey(type, it[nf], it[af])]; if (type === "abo") it.check = "";
+        if (!L) return;
+        L.forEach(function (x) { if (x.feld === "check") it.check = x.wert; else { it[x.feld] = x.wert; it.changed = true; } });
+        if (type === "abo") { var f = factor(it.rhythmus); if (it.betrag != null && f != null) it.jahr = it.betrag * f; }
+      });
+    }
+    ap("rechnung", D.rechnungen, "absender", "betrag"); ap("abo", D.abos, "name", "betrag"); ap("einnahme", D.einnahmen, "name", "betrag");
+    ap("kk", D.kk || [], "name", "betrag"); ap("ziel", D.ziele || [], "name", "ziel");
   }
+
   function inF(x) { return filter === "alle" || (x.bereich || "privat") === filter; }
 
   /* ---------------- computations ---------------- */
@@ -353,55 +362,46 @@
   }
 
   function renderHome(c) {
-    var name = filter === "firma" ? "bomela" : "Lea";
+    var name = filter === "firma" ? "bomela" : "Lea", B = budget(), S = kkSum(), Z = D.ziele || [];
+    var zp = Z.length ? Math.round(Z.reduce(function (s2, z) { return s2 + zielCalc(z).pct; }, 0) / Z.length * 100) : null;
     var h = banner();
+    var showFree = filter !== "firma" && B.income;
     h += '<section class="hero"><div class="ring"></div><div class="ring b"></div>' +
       '<div class="hello">' + greet() + ", " + esc(name) + "</div>" +
-      '<div class="label">Fixkosten pro Monat</div>' +
-      '<div class="big num"><small>CHF</small><span data-count="' + c.month + '">' + chfShort(c.month) + "</span></div>" +
-      '<div class="sub"><div>Pro Jahr<b class="num">CHF ' + chfShort(c.year) + "</b></div>" +
-      "<div>Einnahmen / Monat<b class=\"num\">" + (c.inYear ? "CHF " + chfShort(c.inYear / 12) : "–") + "</b></div>" +
-      (c.inYear ? "<div>Bleibt / Monat<b class=\"num\">CHF " + chfShort(c.inYear / 12 - c.month) + "</b></div>" : "") + "</div>" +
-      '<div class="stamp">⟳ Letztes Update: ' + dCH(fromIso(RAW.meta.updated)) + " · " + esc(RAW.meta.source) + "</div>" +
-      (c.unknown ? '<div class="stamp" style="margin-left:6px">' + c.unknown + " Betrag/Rhythmus prüfen</div>" : "") +
-      "</section>";
-    h += '<div class="tiles">' +
-      '<button class="tile' + (c.overdue.length ? " alert" : "") + '" data-go="rech"><div class="t">' + (c.overdue.length ? "⚠︎ " : "") + 'Überfällig</div><div class="v num">' + c.overdue.length + '</div><div class="s">' + (c.overdue.length ? "sofort ansehen" : "alles im grünen") + "</div></button>" +
+      '<div class="label">' + (showFree ? "Frei für dich pro Monat" : "Fixkosten pro Monat") + "</div>" +
+      '<div class="big num"><small>CHF</small><span data-count="' + Math.max(0, showFree ? B.free : c.month) + '">' + chfShort(showFree ? B.free : c.month) + "</span></div>" +
+      '<div class="sub">' + (showFree ? "<div>Einnahmen<b class=\"num\">CHF " + chfShort(B.income) + "</b></div><div>Fixkosten<b class=\"num\">CHF " + chfShort(c.month) + "</b></div><div>Zur Seite legen<b class=\"num\">CHF " + chfShort(B.resNow + B.goals) + "</b></div>"
+        : "<div>Pro Jahr<b class=\"num\">CHF " + chfShort(c.year) + "</b></div>") + "</div>" +
+      '<div class="stamp">⟳ Stand ' + dCH(fromIso(RAW.meta.updated)) + " · " + esc(RAW.meta.source) + "</div></section>";
+    h += '<div class="tiles four">' +
+      '<button class="tile' + (c.overdue.length ? " alert" : "") + '" data-go="rech"><div class="t">Überfällig</div><div class="v num">' + c.overdue.length + '</div><div class="s">' + (c.overdue.length ? "⚠︎ ansehen" : "✓ keine") + "</div></button>" +
       '<button class="tile" data-go="rech"><div class="t">Offen</div><div class="v num">' + c.open.length + '</div><div class="s num">CHF ' + chfShort(c.openSum) + "</div></button>" +
-      '<button class="tile" data-go="abos"><div class="t">Abos</div><div class="v num">' + D.abos.filter(inF).length + '</div><div class="s">Fixkosten</div></button></div>';
+      (filter !== "firma" ? '<button class="tile" data-go="kk"><div class="t">Krankenk.</div><div class="v num">' + S.by["noch schicken"].n + '</div><div class="s">einschicken</div></button>' +
+        '<button class="tile" data-go="ziele"><div class="t">Sparziele</div><div class="v num">' + (zp == null ? "–" : zp + "%") + '</div><div class="s">erreicht</div></button>'
+        : '<button class="tile" data-go="abos"><div class="t">Abos</div><div class="v num">' + D.abos.filter(inF).length + '</div><div class="s">Firma</div></button><button class="tile" data-go="firma"><div class="t">bomela</div><div class="v num">›</div><div class="s">Übersicht</div></button>') + "</div>";
     h += renderTasks();
-    if (filter !== "firma") h += renderBudget();
     h += '<div class="grid two">';
-    // due
     h += '<section class="card"><h2>Nächste 60 Tage <span class="hint">' + c.due.length + " Einträge</span></h2>";
     if (!c.due.length) h += '<div class="empty">Nichts fällig. Geniess es ✨</div>';
     else {
       h += '<ul class="due">';
-      c.due.slice(0, 12).forEach(function (x) {
+      c.due.slice(0, 8).forEach(function (x) {
         var d = x.date;
         h += '<li class="' + (x.over ? "over" : "") + '"><div class="cal">' + (d ? '<div class="d">' + d.getDate() + '</div><div class="m">' + MON[d.getMonth()] + "</div>" : '<div class="d">?</div><div class="m">prüfen</div>') + "</div>" +
           '<div><div class="ttl">' + esc(x.title) + '</div><div class="meta"><span class="when">' + (d ? (x.over ? "überfällig " + rel(d) : rel(d)) : "Datum fehlt") + "</span><span>" + esc(x.sub) + "</span>" + areaChip(x.bereich) + "</div></div>" +
           '<div class="amt num">' + (x.amt != null ? chf(x.amt) : (x.kind === "Kündigungsfrist" ? chip("Frist", "warn") : "")) + "</div></li>";
       });
       h += "</ul>";
-      if (c.due.length > 12) h += '<div class="empty">+ ' + (c.due.length - 12) + " weitere</div>";
+      if (c.due.length > 8) h += '<div class="empty">+ ' + (c.due.length - 8) + " weitere im Zahlungsplan</div>";
     }
     h += '<button class="btn ghost" data-act="ics">📅 In iPhone-Kalender übernehmen</button></section>';
-    // donut
-    h += '<section class="card"><h2>Zahlungsplan <span class="hint">nächste 12 Monate</span></h2><div id="plan-box">' + renderPlan() + "</div></section>";
-    h += '<section class="card"><h2>Fixkosten nach Kategorie <span class="hint">pro Jahr</span></h2>' + donut(c) + "</section>";
+    if (filter !== "firma") h += renderBudget().replace('<section class="card budget">', '<section class="card budget" style="margin:0">');
     h += "</div>";
-    // tax
-    if (filter !== "firma" && D.steuern.length) {
-      var ok = c.tax.filter(function (x) { return x === "ok"; }).length, miss = c.tax.filter(function (x) { return x === "miss"; }).length, n = c.tax.length;
-      h += '<section class="card" style="margin-top:14px;cursor:pointer" data-go="tax"><h2>Steuern 2026 <span class="hint">Unterlagen</span></h2>' +
-        '<div class="tax-head"><div class="pct num">' + ok + "/" + n + '</div><div style="font-size:13px;color:var(--ink-2);line-height:1.4">vorhanden · ' + miss + " fehlen · " + (n - ok - miss) + " prüfen</div></div>" +
-        '<div class="meter">' + c.tax.map(function (x) { return '<i style="flex:1;background:' + (x === "ok" ? "var(--good)" : x === "miss" ? "var(--bad)" : "var(--gold)") + '"></i>'; }).join("") + "</div></section>";
-    }
-    if (filter !== "firma") { h += '<div class="grid two">' + renderKKCard() + renderZiele() + "</div>"; }
-    var ac = aboCheck();
-    if (ac.n) h += '<section class="card" style="margin-top:14px;cursor:pointer" data-go="abos"><h2>Abo-Check <span class="hint">' + ac.n + ' markiert</span></h2><div class="todo">✂︎ Du könntest bis zu <b class="num">CHF ' + chfShort(ac.year) + "</b> pro Jahr sparen.</div></section>";
-    h += '<p class="note">Nur zum Anschauen · Daten aus Finanzen.xlsx · läuft offline<br>Keine Steuerberatung. Bei Unsicherheit «prüfen».</p>';
+    h += '<div class="grid two" style="margin-top:14px">';
+    h += '<section class="card"><h2>Zahlungsplan <span class="hint">nächste 12 Monate</span></h2><div id="plan-box">' + renderPlan() + "</div></section>";
+    h += '<section class="card"><h2>Fixkosten nach Kategorie <span class="hint">pro Monat</span></h2>' + donut(c) + "</section>";
+    h += "</div>";
+    h += '<p class="note">Daten aus Finanzen.xlsx · läuft offline<br>Keine Steuer- oder Finanzberatung. Bei Unsicherheit «prüfen».</p>';
     return h;
   }
 
@@ -449,7 +449,10 @@
       var d = fromIso(r.faellig), over = r.status !== "bezahlt" && d && d < t;
       return '<div class="item' + (over ? " over" : "") + '"><div class="av" style="background:' + (over ? "var(--bad)" : hashColor(r.absender)) + '">' + esc(initials(r.absender)) + "</div>" +
         '<div><div class="ttl">' + esc(r.absender) + '</div><div class="meta">' + statusChip(r.status) + (over ? chip("⚠︎ überfällig", "bad") : "") + areaChip(r.bereich) + pendChip(r) + clip("rechnung", r.absender, r.betrag) +
-        "<span>fällig " + (d ? dCH(d) + " · " + rel(d) : "prüfen") + "</span></div>" + srcLine(r.quelle) + pendDel(r) + "</div>" +
+        "<span>fällig " + (d ? dCH(d) + " · " + rel(d) : "prüfen") + "</span></div>" +
+        '<div class="kkseg">' + (r.status !== "bezahlt" ? '<button class="paybtn" data-act="paid" data-key="' + esc(pendKey("rechnung", r.absender, r.betrag)) + '" data-name="' + esc(r.absender) + '" data-v="bezahlt">✓ Als bezahlt markieren</button>'
+          : (r.changed ? '<button data-act="paid" data-key="' + esc(pendKey("rechnung", r.absender, r.betrag)) + '" data-name="' + esc(r.absender) + '" data-v="offen">↺ doch nicht bezahlt</button>' : "")) + "</div>" +
+        srcLine(r.quelle) + pendDel(r) + "</div>" +
         '<div class="amt num">' + chf(r.betrag) + (r.kategorie ? "<small>" + esc(r.kategorie) + "</small>" : "") + "</div></div>";
     });
   }
@@ -512,18 +515,22 @@
     var ac = aboCheck();
     $("#v-abos").innerHTML = regShell("abos", "Abos & Fixkosten", "pro Jahr", "CHF " + chfShort(c.year), [["alle", "Alle"], ["__check", "🤔 Abo-Check" + (ac.n ? " (" + ac.n + ")" : "")]].concat(cats.map(function (k) { return [k, k]; }))) +
       (ac.n ? '<p class="note">Markiert zum Überdenken: CHF ' + chfShort(ac.year) + " pro Jahr Sparpotenzial. Kündigen machst du selbst.</p>" : '<p class="note">Tipp: Markiere Abos mit «🤔 kündigen?», dann siehst du dein Sparpotenzial.</p>');
-    $("#v-kk").innerHTML = '<button class="back" data-go="home">‹ Übersicht</button>' + regShell("kk", "Krankenkasse", "noch einschicken", String(kkSum().by["noch schicken"].n), [["alle", "Alle"], ["noch schicken", "Noch schicken"], ["eingeschickt", "Eingeschickt"], ["zurück", "Zurück"]]) +
+    $("#v-ziele").innerHTML = renderZieleView();
+    $("#v-mehr").innerHTML = renderMehr();
+    $("#v-kk").innerHTML = regShell("kk", "Krankenkasse", "noch einschicken", String(kkSum().by["noch schicken"].n), [["alle", "Alle"], ["noch schicken", "Noch schicken"], ["eingeschickt", "Eingeschickt"], ["zurück", "Zurück"]]).replace('<label class="search">', renderKKView() + '<label class="search">') +
       '<button class="btn primary" data-act="addkk" style="margin-top:12px">＋ Arztrechnung erfassen</button><p class="note">Status hier ändern. Mit «Sichern» kommt er beim Update in Finanzen.xlsx.</p>';
-    $("#v-ein").innerHTML = regShell("ein", "Einnahmen", "pro Jahr (regelmässig)", c.inYear ? "CHF " + chfShort(c.inYear) : "–", null);
+    var back = '<button class="back" data-go="mehr">‹ Mehr</button>';
+    $("#v-ein").innerHTML = back + regShell("ein", "Einnahmen", "pro Jahr (regelmässig)", c.inYear ? "CHF " + chfShort(c.inYear) : "–", null);
     var ok = c.tax.filter(function (x) { return x === "ok"; }).length;
-    $("#v-tax").innerHTML = regShell("tax", "Steuern 2026", "vorhanden", ok + " von " + c.tax.length, [["alle", "Alle"], ["miss", "Fehlt"], ["chk", "Prüfen"], ["ok", "Vorhanden"]]) +
+    $("#v-tax").innerHTML = back + regShell("tax", "Steuern 2026", "vorhanden", ok + " von " + c.tax.length, [["alle", "Alle"], ["miss", "Fehlt"], ["chk", "Prüfen"], ["ok", "Vorhanden"]]) +
       '<p class="note">Checkliste für die Steuererklärung (Kanton Solothurn). Keine Steuerberatung.</p>';
     var mc = missing().length;
-    $("#v-check").innerHTML = '<button class="back" data-go="home">‹ Übersicht</button><div class="reg-head"><h2>Prüfen</h2><div class="tot">Einträge<b class="num">' + mc + '</b></div></div><div class="list">' + (mc ? listCheck().join("") : '<div class="empty">Alles vollständig ✓</div>') + '</div><p class="note">Fehlende Angaben trägst du in Finanzen.xlsx nach, oder ich mache es beim nächsten Update. Es wird nichts geraten.</p>';
-    $("#v-firma").innerHTML = renderFirmaSum() + regShell("firma", "Firma bomela", "Einträge", String(D.firma.length), [["alle", "Alle"], ["rechnung", "Rechnungen"], ["abo", "Abos"], ["einnahme", "Einnahmen"]]) +
+    $("#v-check").innerHTML = '<button class="back" data-go="mehr">‹ Mehr</button><div class="reg-head"><h2>Prüfen</h2><div class="tot">Einträge<b class="num">' + mc + '</b></div></div><div class="list">' + (mc ? listCheck().join("") : '<div class="empty">Alles vollständig ✓</div>') + '</div><p class="note">Was du hier ergänzt, kommt mit «Sichern» beim nächsten Update in Finanzen.xlsx. Was du nicht weisst, lässt du leer, es wird nichts geraten.</p>';
+    $("#v-firma").innerHTML = back + renderFirmaSum() + regShell("firma", "Firma bomela", "Einträge", String(D.firma.length), [["alle", "Alle"], ["rechnung", "Rechnungen"], ["abo", "Abos"], ["einnahme", "Einnahmen"]]) +
       '<p class="note">Getrennt von deinen privaten Finanzen.</p>';
     Object.keys(LISTS).forEach(fillList);
     var b = $("#badge"); if (b) { b.textContent = c.overdue.length; b.style.display = c.overdue.length ? "grid" : "none"; }
+    var bk = $("#badge-kk"), nk = kkSum().by["noch schicken"].n; if (bk) { bk.textContent = nk; bk.style.display = nk ? "grid" : "none"; bk.style.background = "var(--s2)"; }
     $("#sub").textContent = "Stand " + dCH(fromIso(RAW.meta.updated));
     countUp();
   }
@@ -540,7 +547,8 @@
   function setTab(t) {
     tab = t;
     $$(".view").forEach(function (v) { v.classList.toggle("on", v.id === "v-" + t); });
-    $$(".tabbar button").forEach(function (b) { b.setAttribute("aria-current", b.dataset.tab === t ? "page" : "false"); });
+    var tb = { ein: "mehr", tax: "mehr", firma: "mehr", check: "mehr" }[t] || t;
+    $$(".tabbar button").forEach(function (b) { b.setAttribute("aria-current", b.dataset.tab === tb ? "page" : "false"); });
     window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
   }
   function setFilter(f) {
@@ -573,7 +581,7 @@
         if (!n) { toast("Keine passenden Blätter gefunden. Bitte Finanzen.xlsx wählen."); return; }
         localStorage.setItem(STORE, JSON.stringify(data));
         var have = {}, E = expand(data);
-        E.rechnungen.forEach(function (r) { have[pendKey("rechnung", r.absender, r.betrag)] = 1; });
+        E.rechnungen.forEach(function (r) { have[pendKey("rechnung", r.absender, r.betrag)] = r.status; });
         E.abos.forEach(function (r) { have[pendKey("abo", r.name, r.betrag)] = 1; });
         E.einnahmen.forEach(function (r) { have[pendKey("einnahme", r.name, r.betrag)] = 1; });
         (E.budget || []).forEach(function (r) { have[pendKey("topf", r.name, r.betrag)] = 1; });
@@ -602,11 +610,15 @@
       else if (t.dataset.act === "addtopf") { addType = "topf"; openAdd(); }
       else if (t.dataset.act === "addkk") { addType = "kk"; openAdd(); }
       else if (t.dataset.act === "addziel") { addType = "ziel"; openAdd(); }
-      else if (t.dataset.act === "kkst") { setChange(t.dataset.key, "status", t.dataset.v, t.dataset.name); load(); render(); setTab("kk"); toast("Status: " + t.dataset.v); }
+      else if (t.dataset.act === "kkst") { var y1 = scrollY; setChange(t.dataset.key, "status", t.dataset.v, t.dataset.name); load(); render(); setTab("kk"); scrollTo(0, y1); toast("Status: " + t.dataset.v); }
       else if (t.dataset.act === "abochk") { setChange(t.dataset.key, "check", t.dataset.v, t.dataset.name); var y = scrollY; load(); render(); scrollTo(0, y); }
       else if (t.dataset.act === "goal") openGoal(+t.dataset.i);
       else if (t.dataset.act === "goalsave") { var v = parseAmount($("#goal-in").value); if (v == null) { toast("Bitte Betrag eingeben."); return; } setChange(pendKey("ziel", editGoal.name, editGoal.ziel), "gespart", v, editGoal.name); load(); render(); sheetClose(); toast("✓ Sparstand gespeichert."); }
       else if (t.dataset.act === "ics") exportCalendar();
+      else if (t.dataset.act === "paid") { setChange(t.dataset.key, "status", t.dataset.v, t.dataset.name); var y0 = scrollY; load(); render(); setTab("rech"); scrollTo(0, y0); toast(t.dataset.v === "bezahlt" ? "✓ " + t.dataset.name + " ist bezahlt" : "Wieder offen"); }
+      else if (t.dataset.act === "fix") openFix(+t.dataset.i);
+      else if (t.dataset.act === "fixsave") saveFix();
+      else if (t.dataset.act === "fixdup") { var dn2 = getDone(); dn2[fixItem.dup] = new Date().toISOString(); localStorage.setItem(DONE, JSON.stringify(dn2)); load(); render(); sheetClose(); toast("✓ Als korrekt markiert."); }
       else if (t.dataset.act === "done") { var dn = getDone(); dn[t.dataset.k] = new Date().toISOString(); localStorage.setItem(DONE, JSON.stringify(dn)); var li = t.closest("li"); li.classList.add("gone"); setTimeout(function () { var y = scrollY; render(); scrollTo(0, y); }, 350); }
       else if (t.dataset.act === "lockset") { sheetClose(); showLock("set"); }
       else if (t.dataset.act === "lockoff") { localStorage.removeItem(LOCK); sheetInfo(); toast("Code-Sperre ist aus."); }
@@ -711,14 +723,15 @@
     return out;
   }
   function missing() {
-    var m = [];
-    D.rechnungen.forEach(function (r) { var w = []; if (r.betrag == null) w.push("Betrag"); if (!r.faellig && r.status !== "bezahlt") w.push("Fälligkeitsdatum"); if (r.status === "prüfen") w.push("Status"); if (w.length) m.push({ reg: "Rechnung", n: r.absender, w: w, go: "rech" }); });
-    D.abos.forEach(function (a) { var w = []; if (a.betrag == null) w.push("Betrag"); if (factor(a.rhythmus) == null) w.push("Rhythmus"); if (a.frist && fristDays(a.frist) && !a.verl) w.push("Verlängerungsdatum"); if (w.length) m.push({ reg: "Abo", n: a.name, w: w, go: "abos" }); });
-    D.einnahmen.forEach(function (e) { var w = []; if (e.betrag == null) w.push("Betrag"); if (!e.rhythmus) w.push("Rhythmus"); if (w.length) m.push({ reg: "Einnahme", n: e.name, w: w, go: "ein" }); });
-    (D.kk || []).forEach(function (k) { if (k.status === "prüfen") m.push({ reg: "Krankenkasse", n: k.name, w: ["Status"], go: "kk" }); });
-    dupes().forEach(function (r) { m.push({ reg: "Rechnung", n: r.absender, w: ["doppelt? gleicher Absender und Betrag"], go: "rech", dup: true }); });
+    var m = [], dn = getDone();
+    D.rechnungen.forEach(function (r) { var w = []; if (r.betrag == null) w.push("betrag"); if (!r.faellig && r.status !== "bezahlt") w.push("faellig"); if (r.status === "prüfen") w.push("status"); if (w.length) m.push({ t: "rechnung", reg: "Rechnung", n: r.absender, b: r.betrag, w: w, go: "rech", it: r }); });
+    D.abos.forEach(function (a) { var w = []; if (a.betrag == null) w.push("betrag"); if (factor(a.rhythmus) == null) w.push("rhythmus"); if (a.frist && fristDays(a.frist) && !a.verl) w.push("verl"); if (w.length) m.push({ t: "abo", reg: "Abo", n: a.name, b: a.betrag, w: w, go: "abos", it: a }); });
+    D.einnahmen.forEach(function (e) { var w = []; if (e.betrag == null) w.push("betrag"); if (!e.rhythmus) w.push("rhythmus"); if (w.length) m.push({ t: "einnahme", reg: "Einnahme", n: e.name, b: e.betrag, w: w, go: "ein", it: e }); });
+    (D.kk || []).forEach(function (k) { if (k.status === "prüfen") m.push({ t: "kk", reg: "Krankenkasse", n: k.name, b: k.betrag, w: ["status"], go: "kk", it: k }); });
+    dupes().forEach(function (r) { var k = "dup" + norm(r.absender) + r.betrag; if (!dn[k]) m.push({ t: "rechnung", reg: "Rechnung", n: r.absender, b: r.betrag, w: ["doppelt"], go: "rech", dup: k, it: r }); });
     return m;
   }
+
   function yearDates() {
     var t = today(), y = t.getFullYear(), L = [];
     [[new Date(y, 10, 30), "Krankenkasse wechseln? Kündigung muss bis heute bei der Kasse sein (Grundversicherung)", "kkwechsel"],
@@ -760,11 +773,48 @@
     if (T.length > 8) h += '<div class="mini">+ ' + (T.length - 8) + " weitere</div>";
     return h + '<div class="mini" style="margin-top:6px">Kreis antippen = erledigt. Zahlen, kündigen und einschicken machst du selbst.</div></section>';
   }
+  var FLAB = { betrag: "Betrag", faellig: "Fälligkeitsdatum", status: "Status", rhythmus: "Rhythmus", verl: "Verlängerungsdatum", doppelt: "doppelt? gleicher Absender und Betrag" };
+  var CHECKS = [];
   function listCheck() {
-    return missing().map(function (m) {
-      return '<div class="item"><div class="av" style="background:var(--warn)">?</div><div><div class="ttl">' + esc(m.n) + '</div><div class="meta">' + chip(m.reg) + "<span>fehlt: " + esc(m.w.join(", ")) + '</span></div></div><button class="chip clip" data-go="' + m.go + '">ansehen</button></div>';
+    CHECKS = missing();
+    return CHECKS.map(function (m, i) {
+      var it = m.it, known = [];
+      if (it.betrag != null) known.push(chf(it.betrag));
+      if (it.faellig) known.push("fällig " + dCH(fromIso(it.faellig)));
+      if (it.rhythmus) known.push(it.rhythmus);
+      if (it.quelle) known.push("Quelle: " + it.quelle);
+      return '<div class="item chk"><div class="av" style="background:var(--warn)">?</div><div><div class="ttl">' + esc(m.n) + '</div><div class="meta">' + chip(m.reg) + '<span class="miss">' + (m.dup ? "⚠︎ " : "fehlt: ") + esc(m.w.map(function (w) { return FLAB[w]; }).join(", ")) + "</span></div>" +
+        (known.length ? '<div class="src"><span>' + esc(known.join(" · ")) + "</span></div>" : "") +
+        '<div class="kkseg"><button class="paybtn" data-act="fix" data-i="' + i + '">' + (m.dup ? "Ansehen und entscheiden" : "✎ Jetzt ergänzen") + "</button></div></div><div></div></div>";
     });
   }
+  var fixItem = null;
+  function openFix(i) {
+    var m = CHECKS[i]; if (!m) return; fixItem = m;
+    $("#fix-t").textContent = m.n; $("#fix-info").textContent = m.reg + (m.it.quelle ? " · Quelle: " + m.it.quelle : "");
+    var F = "";
+    if (m.dup) F = '<p>Diese Rechnung kommt zweimal vor (gleicher Absender und Betrag). Schau in der Quelle nach. Wenn es zwei echte Rechnungen sind, tippe auf «Ist korrekt». Wenn eine doppelt ist, schreib es mir beim nächsten Update, dann bereinige ich die Tabelle.</p><button class="btn primary" data-act="fixdup">Ist korrekt, nicht doppelt</button>';
+    else F = m.w.map(function (w) {
+      var inp = w === "betrag" ? '<input name="betrag" inputmode="decimal" placeholder="0.00">'
+        : (w === "faellig" || w === "verl") ? '<input name="' + w + '" type="date">'
+        : w === "rhythmus" ? '<select name="rhythmus">' + (m.t === "einnahme" ? ["monatlich", "jährlich", "einmalig"] : ["monatlich", "quartalsweise", "halbjährlich", "jährlich"]).map(function (o) { return "<option>" + o + "</option>"; }).join("") + "</select>"
+        : '<select name="status">' + (m.t === "kk" ? ["noch schicken", "eingeschickt", "zurück"] : ["offen", "bezahlt"]).map(function (o) { return "<option>" + o + "</option>"; }).join("") + "</select>";
+      return '<label class="fld"><span>' + FLAB[w] + "</span>" + inp + "</label>";
+    }).join("") + '<button class="btn primary" data-act="fixsave">Speichern</button>';
+    $("#fix-body").innerHTML = F + '<button class="btn ghost" data-act="close">Abbrechen</button>';
+    sheetOpen("#fixsheet");
+  }
+  function saveFix() {
+    var m = fixItem, key = pendKey(m.t, m.n, m.b), n = 0;
+    $$("#fix-body [name]").forEach(function (el) {
+      var v = el.value; if (!v) return;
+      if (el.name === "betrag") { v = parseAmount(v); if (v == null) return; }
+      setChange(key, el.name, v, m.n); n++;
+    });
+    if (!n) { toast("Bitte etwas eintragen."); return; }
+    load(); render(); sheetClose(); toast("✓ Ergänzt. Mit «Sichern» kommt es in die Tabelle.");
+  }
+
 
   /* ---------------- Krankenkasse ---------------- */
   var KKS = [["noch schicken", "var(--s1)", "✉︎"], ["eingeschickt", "var(--s2)", "⏳"], ["zurück", "var(--good)", "✓"], ["prüfen", "var(--s7)", "?"]];
@@ -819,6 +869,30 @@
     }).join("");
     h += '<button class="btn ghost" data-act="addziel">＋ Sparziel hinzufügen</button></section>';
     return h;
+  }
+
+  function renderZieleView() {
+    var Z = D.ziele || [], tot = Z.reduce(function (s2, z) { return s2 + (z.ziel || 0); }, 0), sp = Z.reduce(function (s2, z) { return s2 + (z.gespart || 0); }, 0);
+    var pm = Z.reduce(function (s2, z) { return s2 + (zielCalc(z).pm || 0); }, 0);
+    return banner() + '<div class="reg-head"><h2>Sparziele</h2><div class="tot">pro Monat sparen<b class="num">CHF ' + chfShort(pm) + "</b></div></div>" +
+      (Z.length ? '<div class="card" style="margin-bottom:12px"><div class="gh2"><span>Gesamt gespart</span><b class="num">CHF ' + chfShort(sp) + " von " + chfShort(tot) + '</b></div><div class="gbar big"><i style="width:' + (tot ? Math.min(100, sp / tot * 100) : 0) + '%"></i></div></div>' : "") +
+      renderZiele().replace('<section class="card" style="margin-top:14px">', '<section class="card">') + '<p class="note">Antippen, um den Sparstand zu ändern. Die Beträge pro Monat zählen im Monatsbudget mit.</p>';
+  }
+  function renderKKView() {
+    var S = kkSum();
+    return '<div class="card" style="margin:4px 0 12px">' + (S.n ? kkBar(S) : '<div class="empty">Noch keine Arztrechnungen erfasst.</div>') +
+      (S.rueck ? '<div class="mini">Bisher zurückerhalten: CHF ' + chfShort(S.rueck) + "</div>" : "") + "</div>";
+  }
+  function renderMehr() {
+    var c = calc(), ok = c.tax.filter(function (x) { return x === "ok"; }).length, mc = missing().length;
+    var item = function (go, ic, t, sub) { return '<button class="menu-i" data-go="' + go + '"><span class="mi">' + ic + '</span><span><b>' + t + "</b><small>" + sub + '</small></span><span class="chev">›</span></button>'; };
+    return '<div class="reg-head"><h2>Mehr</h2></div><div class="menu">' +
+      item("ein", "📈", "Einnahmen", "Lohn, Amazon KDP und mehr") +
+      item("tax", "🧾", "Steuern 2026", ok + " von " + c.tax.length + " Unterlagen vorhanden") +
+      item("firma", "💼", "Firma bomela", "Einnahmen, Ausgaben, Ergebnis") +
+      item("check", "🔎", "Prüfen", mc ? mc + " Einträge brauchen Angaben" : "alles vollständig") +
+      '<button class="menu-i" data-act="sheet"><span class="mi">⚙︎</span><span><b>Daten & Einstellungen</b><small>Finanzen.xlsx laden, sichern, Kalender, Code-Sperre</small></span><span class="chev">›</span></button>' +
+      "</div>";
   }
 
   /* ---------------- Abo-Check ---------------- */
@@ -1048,7 +1122,7 @@
           : { "Bezeichnung": f.name, "Betrag": f.betrag, "Rhythmus": f.rhythmus, "Datum": f.datum, "Quelle": f.quelle };
         return { id: p.id, blatt: p.bereich === "firma" && /rechnung|abo|einnahme/.test(p.t) ? "Firma bomela" : REG[p.t], art: p.bereich === "firma" && /rechnung|abo|einnahme/.test(p.t) ? { rechnung: "Rechnung", abo: "Abo", einnahme: "Einnahme" }[p.t] : undefined, bereich: p.bereich, erfasst: p.createdAt, werte: row };
       }),
-      aenderungen: (chl || []).map(function (x) { var q = x.key.split("|"); return { blatt: { kk: "Krankenkasse", abo: "Abos & Fixkosten", ziel: "Sparziele" }[q[0]], eintrag: x.info || q[1], betrag: q[2], feld: { status: "Status", check: "Abo-Check", gespart: "Gespart" }[x.feld] || x.feld, neuer_wert: x.wert, geaendert: x.at }; }) };
+      aenderungen: (chl || []).map(function (x) { var q = x.key.split("|"); return { blatt: { kk: "Krankenkasse", abo: "Abos & Fixkosten", ziel: "Sparziele", rechnung: "Rechnungen", einnahme: "Einnahmen" }[q[0]], eintrag: x.info || q[1], betrag: q[2], feld: { status: "Status", check: "Abo-Check", gespart: "Gespart", betrag: "Betrag", faellig: "fällig am", verl: "nächste Verlängerung", rhythmus: "Rhythmus" }[x.feld] || x.feld, neuer_wert: x.wert, geaendert: x.at }; }) };
     var name = "Finanzen-Neu-" + iso(today()) + "-" + String(new Date().getHours()).padStart(2, "0") + String(new Date().getMinutes()).padStart(2, "0") + ".json";
     var blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
     function done() { after(); var now = new Date().toISOString(); setPending(getPending().map(function (p) { p.exportedAt = p.exportedAt || now; return p; })); load(); render(); }
