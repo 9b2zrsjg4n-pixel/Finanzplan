@@ -253,3 +253,36 @@ details.bd summary span::before{content:"›";display:inline-block;margin-right:
 details.bd[open] summary span::before{transform:rotate(90deg)}
 details.bd summary b{font-family:var(--serif);font-weight:600}
 details.bd .mini{margin:8px 2px}
+
+/* Krankenkasse, Ziele, Lock */
+.todo{background:var(--wine-soft);color:var(--wine);border-radius:12px;padding:9px 12px;font-size:13.5px;margin-bottom:10px}
+.todo.ok{background:var(--good-soft);color:var(--good)}
+.kkseg{display:flex;gap:4px;margin-top:8px;flex-wrap:wrap}
+.kkseg button{border:1px solid var(--sand-2);background:transparent;border-radius:999px;padding:4px 9px;font-size:11.5px;font-weight:650;color:var(--ink-2);cursor:pointer}
+.kkseg button[aria-pressed=true]{background:var(--wine);border-color:var(--wine);color:#fff6ec}
+.kkseg.check button[aria-pressed=true][data-v="kündigen?"]{background:var(--warn);border-color:var(--warn)}
+.kkseg.check button[aria-pressed=true][data-v=""]{background:var(--good);border-color:var(--good)}
+.back{border:0;background:none;color:var(--wine);font-weight:650;font-size:15px;padding:4px 0;cursor:pointer}
+.goal{display:block;width:100%;text-align:left;border:0;background:var(--beige);border-radius:16px;padding:12px 14px;margin-bottom:9px;cursor:pointer}
+.goal .gh{display:flex;justify-content:space-between;font-size:14.5px}
+.goal .gh span{font-family:var(--serif);font-size:16px;color:var(--wine)}
+.gbar{height:10px;border-radius:6px;background:var(--sand);margin:8px 0 6px;overflow:hidden}
+.gbar i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--s5),var(--s1))}
+.goal .gs{font-size:12px;color:var(--ink-2)}
+.goal .gp{font-size:12.5px;margin-top:4px;color:var(--ink)}
+.lock{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;background:linear-gradient(160deg,#8e2a42,#3f0c19);color:#fbeee8;padding:calc(var(--safe-t) + 20px) 20px calc(var(--safe-b) + 20px)}
+.lock.on{display:flex}
+.lock-in{width:100%;max-width:320px;text-align:center}
+.brand-mark.big{width:64px;height:64px;font-size:26px;margin:0 auto 18px;border-radius:20px;background:rgba(241,226,196,.15)}
+.lock-t{font-family:var(--serif);font-size:20px}
+.dots{display:flex;gap:14px;justify-content:center;margin:20px 0 26px}
+.dots i{width:14px;height:14px;border-radius:50%;border:1.5px solid #f1e2c4}
+.dots i.on{background:#f1e2c4}
+.dots.err{animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.pad button{height:68px;border-radius:50%;border:0;background:rgba(241,226,196,.13);color:#fff6ec;font-size:26px;font-family:var(--serif);cursor:pointer;width:68px;margin:0 auto}
+.pad button.sm{font-size:13px;font-family:var(--sans);background:none}
+.linkbtn{border:0;background:none;color:#f1e2c4;opacity:.8;margin-top:22px;font-size:13px;cursor:pointer;text-decoration:underline}
+.forgot{display:none;font-size:12.5px;line-height:1.45;margin-top:10px;background:rgba(0,0,0,.2);border-radius:14px;padding:12px}
+.forgot.on{display:block}
