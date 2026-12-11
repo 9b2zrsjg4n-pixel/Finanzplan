@@ -1,0 +1,715 @@
+/* Finanzplaner – läuft komplett offline. Daten nur lokal (Gerätespeicher oder eingebettet). */
+(function () {
+  "use strict";
+  var STORE = "fp-data-v1", FILTER_KEY = "fp-filter";
+  var PALETTE = ["var(--s1)", "var(--s2)", "var(--s3)", "var(--s4)", "var(--s5)", "var(--s6)"];
+  var OTHER = "var(--s7)";
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  /* ---------------- helpers ---------------- */
+  var DAY = 864e5;
+  function today() { var d = new Date(); d.setHours(0, 0, 0, 0); return d; }
+  function iso(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function fromIso(s) { if (!s) return null; var p = String(s).split("-"); if (p.length !== 3) return null; var d = new Date(+p[0], +p[1] - 1, +p[2]); return isNaN(d) ? null : d; }
+  function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  function diffDays(a, b) { return Math.round((a - b) / DAY); }
+  var chfFmt = new Intl.NumberFormat("de-CH", { style: "currency", currency: "CHF", minimumFractionDigits: 2 });
+  var chf0 = new Intl.NumberFormat("de-CH", { maximumFractionDigits: 0 });
+  function chf(n) { return n == null || isNaN(n) ? "prüfen" : chfFmt.format(n); }
+  function chfShort(n) { return n == null || isNaN(n) ? "–" : chf0.format(Math.round(n)); }
+  function dCH(d) { return d ? d.toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric" }) : "prüfen"; }
+  var MON = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+  function rel(d) {
+    var n = diffDays(d, today());
+    if (n === 0) return "heute"; if (n === 1) return "morgen"; if (n === -1) return "gestern";
+    return n > 0 ? "in " + n + " Tagen" : "seit " + (-n) + " Tagen";
+  }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  // Keine IBAN / Kontonummern anzeigen
+  function clean(s) {
+    return String(s == null ? "" : s)
+      .replace(/\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,4})?\b/g, "[entfernt]")
+      .replace(/\b\d{2}-\d{4,8}-\d\b/g, "[entfernt]").trim();
+  }
+  function norm(s) { return String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim(); }
+  function initials(s) { var w = String(s || "?").replace(/[^A-Za-zÀ-ž0-9 ]/g, " ").trim().split(/\s+/); return ((w[0] || "?")[0] + ((w[1] || "")[0] || "")).toUpperCase(); }
+  function hashColor(s) { var h = 0; s = String(s || ""); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return PALETTE[Math.abs(h) % PALETTE.length]; }
+
+  function parseAmount(v) {
+    if (typeof v === "number") return v;
+    if (v == null) return null;
+    var s = String(v).trim(); if (!s) return null;
+    s = s.replace(/chf|fr\.?|sfr\.?/gi, "").replace(/[’'`\s]/g, "");
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+    else s = s.replace(",", ".");
+    s = s.replace(/\.-$/, "").replace(/[^0-9.\-]/g, "");
+    var n = parseFloat(s); return isNaN(n) ? null : n;
+  }
+  function parseDate(v) {
+    if (v == null || v === "") return null;
+    if (v instanceof Date) { if (isNaN(v)) return null; var x = new Date(v.getTime() + 12 * 3600e3); return new Date(x.getFullYear(), x.getMonth(), x.getDate()); }
+    if (typeof v === "number" && v > 20000 && v < 80000) { var b = new Date(Date.UTC(1899, 11, 30) + v * DAY); return new Date(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate()); }
+    var s = String(v).trim(), m;
+    if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return new Date(+m[1], +m[2] - 1, +m[3]);
+    if ((m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{2,4})/))) { var y = +m[3]; if (y < 100) y += 2000; return new Date(y, +m[2] - 1, +m[1]); }
+    return null;
+  }
+  function factor(r) {
+    var s = norm(r); if (!s) return null;
+    if (/woch/.test(s)) return 52; if (/monat|mtl/.test(s)) return 12; if (/quart|viertel/.test(s)) return 4;
+    if (/halbj|semester/.test(s)) return 2; if (/jahr|jahrl|jaehrl|p\.a/.test(s)) return 1; if (/einmal/.test(s)) return 0;
+    return null;
+  }
+  function fristDays(f) {
+    var s = norm(f), m = s.match(/(\d+)\s*(tag|woche|monat|jahr)/); if (!m) return null;
+    var n = +m[1]; return m[2] === "tag" ? n : m[2] === "woche" ? n * 7 : m[2] === "monat" ? n * 30.4 : n * 365;
+  }
+  function statusOf(s) {
+    var n = norm(s);
+    if (/bezahlt|erledigt|paid/.test(n)) return "bezahlt";
+    if (/offen|open|unbezahlt/.test(n)) return "offen";
+    return n ? "prüfen" : "prüfen";
+  }
+  function bereichOf(s, def) { var n = norm(s); if (/firma|bomela|geschaft/.test(n)) return "firma"; if (/privat/.test(n)) return "privat"; return def; }
+
+  /* ---------------- XLSX import ---------------- */
+  var SPEC = {
+    rechnungen: [["quelle", ["quelle", "beleg", "fundort"]], ["bereich", ["bereich", "privat/firma"]], ["status", ["status"]], ["kategorie", ["kategorie"]],
+      ["betrag", ["betrag", "chf", "summe", "preis"]], ["faellig", ["fallig", "due", "datum", "frist"]], ["absender", ["absender", "anbieter", "firma", "von", "name", "bezeichnung", "rechnung"]]],
+    abos: [["quelle", ["quelle", "beleg"]], ["bereich", ["bereich"]], ["kategorie", ["kategorie"]], ["jahr", ["pro jahr", "jahreskosten", "/jahr", "kosten jahr"]],
+      ["betrag", ["betrag", "chf", "preis"]], ["rhythmus", ["rhythmus", "intervall", "turnus", "periode"]], ["verl", ["verlangerung", "erneuerung", "lauft bis", "laufzeit"]],
+      ["frist", ["kundigung", "frist"]], ["name", ["name", "abo", "anbieter", "bezeichnung", "posten", "was", "fixkost"]]],
+    einnahmen: [["quelle", ["quelle", "beleg"]], ["bereich", ["bereich"]], ["betrag", ["betrag", "chf"]], ["rhythmus", ["rhythmus", "intervall", "turnus"]],
+      ["datum", ["datum", "monat", "eingang"]], ["name", ["art", "bezeichnung", "einnahme", "name", "was", "posten", "von", "arbeitgeber"]]],
+    steuern: [["quelle", ["quelle", "beleg"]], ["status", ["status", "vorhanden"]], ["woher", ["woher", "bemerkung", "notiz", "hinweis", "kommentar"]],
+      ["punkt", ["punkt", "unterlage", "dokument", "thema", "was", "position"]]],
+    firma: [["quelle", ["quelle", "beleg"]], ["status", ["status"]], ["kategorie", ["kategorie"]], ["art", ["art", "typ"]], ["jahr", ["pro jahr", "jahreskosten"]],
+      ["betrag", ["betrag", "chf"]], ["rhythmus", ["rhythmus", "intervall"]], ["datum", ["fallig", "datum", "verlangerung"]],
+      ["name", ["absender", "bezeichnung", "name", "kunde", "anbieter", "posten", "was"]]]
+  };
+  function findSheet(wb, keys) {
+    var names = wb.SheetNames;
+    for (var k = 0; k < keys.length; k++) for (var i = 0; i < names.length; i++) if (norm(names[i]).indexOf(keys[k]) >= 0) return wb.Sheets[names[i]];
+    return null;
+  }
+  function rowsOf(ws, spec) {
+    if (!ws) return [];
+    var rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+    var h = -1;
+    for (var i = 0; i < Math.min(rows.length, 10); i++) if (rows[i].filter(function (c) { return String(c).trim(); }).length >= 2) { h = i; break; }
+    if (h < 0) return [];
+    var head = rows[h].map(norm), map = {}, used = {};
+    spec.forEach(function (f) {
+      for (var c = 0; c < head.length; c++) {
+        if (used[c] || !head[c]) continue;
+        if (f[1].some(function (k) { return head[c].indexOf(k) >= 0; })) { map[f[0]] = c; used[c] = 1; return; }
+      }
+    });
+    var last = spec[spec.length - 1][0];
+    if (map[last] == null) for (var c2 = 0; c2 < head.length; c2++) if (!used[c2]) { map[last] = c2; break; }
+    return rows.slice(h + 1).filter(function (r) { return r.some(function (c) { return String(c).trim(); }); }).map(function (r) {
+      var o = {}; Object.keys(map).forEach(function (k) { o[k] = r[map[k]]; }); return o;
+    });
+  }
+  function fromWorkbook(wb, fileDate) {
+    var D = { meta: { demo: false, updated: iso(fileDate || today()), source: "Finanzen.xlsx" }, rechnungen: [], abos: [], einnahmen: [], steuern: [], firma: [] };
+    rowsOf(findSheet(wb, ["rechnung"]), SPEC.rechnungen).forEach(function (r) {
+      if (!String(r.absender || "").trim() && r.betrag === "") return;
+      D.rechnungen.push({ absender: clean(r.absender) || "prüfen", kategorie: clean(r.kategorie), betrag: parseAmount(r.betrag), faellig: (parseDate(r.faellig) && iso(parseDate(r.faellig))) || "", status: statusOf(r.status), quelle: clean(r.quelle), bereich: bereichOf(r.bereich, "privat") });
+    });
+    rowsOf(findSheet(wb, ["abo", "fixkost"]), SPEC.abos).forEach(function (r) {
+      if (!String(r.name || "").trim()) return;
+      var b = parseAmount(r.betrag), f = factor(r.rhythmus), j = parseAmount(r.jahr);
+      if (j == null && b != null && f != null) j = b * f;
+      var v = parseDate(r.verl);
+      D.abos.push({ name: clean(r.name), kategorie: clean(r.kategorie) || "Übrige", betrag: b, rhythmus: clean(r.rhythmus) || "prüfen", jahr: j, verl: v ? iso(v) : "", verlText: v ? "" : clean(r.verl), frist: clean(r.frist), quelle: clean(r.quelle), bereich: bereichOf(r.bereich, "privat") });
+    });
+    rowsOf(findSheet(wb, ["einnahm"]), SPEC.einnahmen).forEach(function (r) {
+      if (!String(r.name || "").trim()) return;
+      var d = parseDate(r.datum);
+      D.einnahmen.push({ name: clean(r.name), betrag: parseAmount(r.betrag), rhythmus: clean(r.rhythmus), datum: d ? iso(d) : "", quelle: clean(r.quelle), bereich: bereichOf(r.bereich, "privat") });
+    });
+    rowsOf(findSheet(wb, ["steuer"]), SPEC.steuern).forEach(function (r) {
+      if (!String(r.punkt || "").trim()) return;
+      D.steuern.push({ punkt: clean(r.punkt), status: clean(r.status), woher: clean(r.woher), quelle: clean(r.quelle) });
+    });
+    rowsOf(findSheet(wb, ["firma", "bomela"]), SPEC.firma).forEach(function (r) {
+      if (!String(r.name || "").trim()) return;
+      var d = parseDate(r.datum), b = parseAmount(r.betrag), f = factor(r.rhythmus), j = parseAmount(r.jahr);
+      if (j == null && b != null && f != null) j = b * f;
+      D.firma.push({ art: clean(r.art), name: clean(r.name), kategorie: clean(r.kategorie), betrag: b, rhythmus: clean(r.rhythmus), jahr: j, datum: d ? iso(d) : "", status: clean(r.status), quelle: clean(r.quelle) });
+    });
+    return D;
+  }
+
+  /* Firma-Zeilen in die Register einsortieren */
+  function expand(D) {
+    var R = { meta: D.meta, rechnungen: D.rechnungen.slice(), abos: D.abos.slice(), einnahmen: D.einnahmen.slice(), steuern: D.steuern, firma: D.firma };
+    D.firma.forEach(function (f) {
+      var a = norm(f.art);
+      if (/rechnung|ausgabe|beleg/.test(a)) R.rechnungen.push({ absender: f.name, kategorie: f.kategorie, betrag: f.betrag, faellig: f.datum, status: statusOf(f.status), quelle: f.quelle, bereich: "firma" });
+      else if (/abo|fix|lizenz|vertrag/.test(a)) R.abos.push({ name: f.name, kategorie: f.kategorie || "Firma", betrag: f.betrag, rhythmus: f.rhythmus || "prüfen", jahr: f.jahr, verl: f.datum, frist: "", quelle: f.quelle, bereich: "firma" });
+      else if (/einnahm|ertrag|honorar|auftrag/.test(a)) R.einnahmen.push({ name: f.name, betrag: f.betrag, rhythmus: f.rhythmus, datum: f.datum, quelle: f.quelle, bereich: "firma" });
+    });
+    return R;
+  }
+
+  /* ---------------- demo data ---------------- */
+  function demo() {
+    var t = today(), o = function (n) { return iso(addDays(t, n)); };
+    var Q = "Beispiel – keine echten Daten";
+    return {
+      meta: { demo: true, updated: iso(t), source: "Beispieldaten" },
+      rechnungen: [
+        { absender: "Krankenkasse – Prämie Januar", kategorie: "Versicherung", betrag: 312.4, faellig: o(20), status: "offen", quelle: Q, bereich: "privat" },
+        { absender: "Handy-Anbieter", kategorie: "Telefon & Internet", betrag: 79.9, faellig: o(-4), status: "offen", quelle: Q, bereich: "privat" },
+        { absender: "Steuern – Rate", kategorie: "Steuern", betrag: 450, faellig: o(35), status: "offen", quelle: Q, bereich: "privat" },
+        { absender: "Radio/TV-Abgabe", kategorie: "Abgaben", betrag: 335, faellig: o(48), status: "prüfen", quelle: Q, bereich: "privat" },
+        { absender: "Zahnarzt", kategorie: "Gesundheit", betrag: 186, faellig: o(-15), status: "bezahlt", quelle: Q, bereich: "privat" },
+        { absender: "Druckerei (Firma)", kategorie: "Material", betrag: 240, faellig: o(12), status: "offen", quelle: Q, bereich: "firma" }
+      ],
+      abos: [
+        { name: "Miete", kategorie: "Wohnen", betrag: 1450, rhythmus: "monatlich", jahr: 17400, verl: "", frist: "3 Monate", quelle: Q, bereich: "privat" },
+        { name: "Krankenkasse", kategorie: "Versicherungen", betrag: 312.4, rhythmus: "monatlich", jahr: 3748.8, verl: o(21), frist: "30.11.", quelle: Q, bereich: "privat" },
+        { name: "Hausratversicherung", kategorie: "Versicherungen", betrag: 240, rhythmus: "jährlich", jahr: 240, verl: o(110), frist: "3 Monate", quelle: Q, bereich: "privat" },
+        { name: "Handy-Abo", kategorie: "Telefon & Internet", betrag: 49.9, rhythmus: "monatlich", jahr: 598.8, verl: "", frist: "2 Monate", quelle: Q, bereich: "privat" },
+        { name: "Internet zuhause", kategorie: "Telefon & Internet", betrag: 59, rhythmus: "monatlich", jahr: 708, verl: "", frist: "1 Monat", quelle: Q, bereich: "privat" },
+        { name: "Auto-Versicherung", kategorie: "Auto & Mobilität", betrag: 980, rhythmus: "jährlich", jahr: 980, verl: o(52), frist: "3 Monate", quelle: Q, bereich: "privat" },
+        { name: "Halbtax", kategorie: "Auto & Mobilität", betrag: 190, rhythmus: "jährlich", jahr: 190, verl: o(40), frist: "", quelle: Q, bereich: "privat" },
+        { name: "Fitness", kategorie: "Freizeit & Abos", betrag: 89, rhythmus: "monatlich", jahr: 1068, verl: o(75), frist: "1 Monat", quelle: Q, bereich: "privat" },
+        { name: "Musik-Streaming", kategorie: "Freizeit & Abos", betrag: 13.95, rhythmus: "monatlich", jahr: 167.4, verl: "", frist: "", quelle: Q, bereich: "privat" },
+        { name: "Video-Streaming", kategorie: "Freizeit & Abos", betrag: 20.9, rhythmus: "monatlich", jahr: 250.8, verl: "", frist: "", quelle: Q, bereich: "privat" },
+        { name: "Design-Software", kategorie: "Firma", betrag: 110, rhythmus: "jährlich", jahr: 110, verl: o(28), frist: "", quelle: Q, bereich: "firma" },
+        { name: "Webseite & Domain", kategorie: "Firma", betrag: 15, rhythmus: "monatlich", jahr: 180, verl: "", frist: "", quelle: Q, bereich: "firma" }
+      ],
+      einnahmen: [
+        { name: "Lohn", betrag: 5200, rhythmus: "monatlich", datum: o(14), quelle: Q, bereich: "privat" },
+        { name: "Amazon KDP", betrag: 120, rhythmus: "monatlich", datum: o(-11), quelle: Q, bereich: "privat" },
+        { name: "Auftrag Kundin (Firma)", betrag: 1200, rhythmus: "einmalig", datum: o(-30), quelle: Q, bereich: "firma" }
+      ],
+      steuern: [
+        { punkt: "Lohnausweis 2026", status: "fehlt", woher: "kommt Jan/Feb vom Arbeitgeber", quelle: Q },
+        { punkt: "Säule 3a Bescheinigung", status: "fehlt", woher: "Bank, meist im Januar", quelle: Q },
+        { punkt: "Krankenkasse Prämienbescheinigung", status: "prüfen", woher: "Krankenkasse, Kundenportal", quelle: Q },
+        { punkt: "Krankheitskosten", status: "prüfen", woher: "Rechnungen sammeln", quelle: Q },
+        { punkt: "Weiterbildung TK", status: "vorhanden", woher: "Schulgeld-Bestätigung", quelle: Q },
+        { punkt: "Bank- und Schuldenausweise per 31.12.", status: "fehlt", woher: "Banken, im Januar", quelle: Q },
+        { punkt: "Auto", status: "prüfen", woher: "Fahrzeugausweis, Leasing/Kredit?", quelle: Q }
+      ],
+      firma: [
+        { art: "Rechnung", name: "Druckerei (Firma)", kategorie: "Material", betrag: 240, rhythmus: "", jahr: null, datum: o(12), status: "offen", quelle: Q },
+        { art: "Abo", name: "Design-Software", kategorie: "Software", betrag: 110, rhythmus: "jährlich", jahr: 110, datum: o(28), status: "", quelle: Q },
+        { art: "Abo", name: "Webseite & Domain", kategorie: "Software", betrag: 15, rhythmus: "monatlich", jahr: 180, datum: "", status: "", quelle: Q },
+        { art: "Einnahme", name: "Auftrag Kundin (Firma)", kategorie: "", betrag: 1200, rhythmus: "einmalig", jahr: null, datum: o(-30), status: "bezahlt", quelle: Q }
+      ],
+      _demoExpanded: true
+    };
+  }
+
+  /* ---------------- state ---------------- */
+  var PEND = "fp-pending-v1";
+  function getPending() { try { return JSON.parse(localStorage.getItem(PEND) || "[]"); } catch (e) { return []; } }
+  function setPending(a) { localStorage.setItem(PEND, JSON.stringify(a)); }
+  function pendKey(t, name, betrag) { return t + "|" + norm(name) + "|" + (betrag == null ? "" : Number(betrag).toFixed(2)); }
+  function mergePending() {
+    getPending().forEach(function (p) {
+      var f = p.f, tag = { pending: true, pid: p.id, saved: !!p.exportedAt };
+      if (p.t === "rechnung") D.rechnungen.push(Object.assign({ absender: f.name, kategorie: f.kategorie, betrag: f.betrag, faellig: f.datum, status: f.status || "offen", quelle: f.quelle, bereich: p.bereich }, tag));
+      else if (p.t === "abo") { var fa = factor(f.rhythmus); D.abos.push(Object.assign({ name: f.name, kategorie: f.kategorie || "Übrige", betrag: f.betrag, rhythmus: f.rhythmus, jahr: f.betrag != null && fa != null ? f.betrag * fa : null, verl: f.datum, frist: f.frist, quelle: f.quelle, bereich: p.bereich }, tag)); }
+      else if (p.t === "einnahme") D.einnahmen.push(Object.assign({ name: f.name, betrag: f.betrag, rhythmus: f.rhythmus, datum: f.datum, quelle: f.quelle, bereich: p.bereich }, tag));
+      if (p.bereich === "firma") D.firma.push(Object.assign({ art: p.t === "rechnung" ? "Rechnung" : p.t === "abo" ? "Abo" : "Einnahme", name: f.name, kategorie: f.kategorie, betrag: f.betrag, rhythmus: f.rhythmus, datum: f.datum, status: f.status || "", quelle: f.quelle }, tag));
+    });
+  }
+  var RAW, D, filter = localStorage.getItem(FILTER_KEY) || "privat", tab = "home";
+  function load() {
+    var stored = null;
+    try { stored = JSON.parse(localStorage.getItem(STORE) || "null"); } catch (e) { }
+    var emb = window.FP_EMBED || null;
+    if (emb && stored && stored.meta && emb.meta && (stored.meta.importedAt || "") > (emb.meta.builtAt || "")) RAW = stored;
+    else RAW = emb || stored || demo();
+    D = RAW._demoExpanded ? JSON.parse(JSON.stringify(RAW)) : expand(RAW);
+    mergePending();
+  }
+  function inF(x) { return filter === "alle" || (x.bereich || "privat") === filter; }
+
+  /* ---------------- computations ---------------- */
+  function calc() {
+    var t = today(), lim = addDays(t, 60);
+    var abos = D.abos.filter(inF), rech = D.rechnungen.filter(inF), ein = D.einnahmen.filter(inF);
+    var year = 0, unknown = 0;
+    abos.forEach(function (a) { if (a.jahr != null && !isNaN(a.jahr)) year += a.jahr; else unknown++; });
+    var due = [];
+    rech.forEach(function (r) {
+      if (r.status === "bezahlt") return; var d = fromIso(r.faellig);
+      if (!d) { due.push({ date: null, title: r.absender, sub: "Rechnung · Datum prüfen", amt: r.betrag, over: false, kind: "Rechnung" }); return; }
+      if (d <= lim) due.push({ date: d, title: r.absender, sub: "Rechnung" + (r.status === "prüfen" ? " · prüfen" : ""), amt: r.betrag, over: d < t, kind: "Rechnung", bereich: r.bereich });
+    });
+    abos.forEach(function (a) {
+      var v = fromIso(a.verl); if (!v) return;
+      if (v >= t && v <= lim) due.push({ date: v, title: a.name, sub: "Verlängerung · " + (a.rhythmus || ""), amt: a.betrag, over: false, kind: "Verlängerung", bereich: a.bereich });
+      var fd = fristDays(a.frist);
+      if (fd) { var k = addDays(v, -Math.round(fd)); if (k >= t && k <= lim) due.push({ date: k, title: a.name, sub: "Letzter Tag zum Kündigen (Frist " + a.frist + ")", amt: null, over: false, kind: "Kündigungsfrist", bereich: a.bereich }); }
+    });
+    due.sort(function (a, b) { return (a.date || 0) - (b.date || 0); });
+    var overdue = due.filter(function (x) { return x.over; });
+    var open = rech.filter(function (r) { return r.status !== "bezahlt"; });
+    var openSum = open.reduce(function (s, r) { return s + (r.betrag || 0); }, 0);
+    var inYear = 0;
+    ein.forEach(function (e) { var f = factor(e.rhythmus); if (f && e.betrag != null) inYear += e.betrag * f; });
+    var cats = {};
+    abos.forEach(function (a) { if (a.jahr == null || isNaN(a.jahr)) return; var k = a.kategorie || "Übrige"; cats[k] = (cats[k] || 0) + a.jahr; });
+    var catList = Object.keys(cats).map(function (k) { return { k: k, v: cats[k] }; }).sort(function (a, b) { return b.v - a.v; });
+    if (catList.length > 6) { var rest = catList.slice(5).reduce(function (s, c) { return s + c.v; }, 0); catList = catList.slice(0, 5).concat([{ k: "Übrige", v: rest, other: true }]); }
+    var st = D.steuern.map(function (s) { var n = norm(s.status); return /vorhanden|da|ok|erledigt/.test(n) && !/nicht/.test(n) ? "ok" : /fehlt|fehlend/.test(n) ? "miss" : "chk"; });
+    return { year: year, month: year / 12, unknown: unknown, due: due, overdue: overdue, open: open, openSum: openSum, inYear: inYear, cats: catList, tax: st };
+  }
+
+  /* ---------------- icons ---------------- */
+  var I = {
+    home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/>',
+    bill: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+    repeat: '<path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/>',
+    up: '<path d="M4 17l6-6 4 4 7-7"/><path d="M15 8h6v6"/>',
+    tax: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    firm: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    pin: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>',
+    menu: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>',
+    file: '<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3"/>'
+  };
+  function ic(n) { return '<svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + I[n] + "</svg>"; }
+
+  /* ---------------- render ---------------- */
+  function greet() { var h = new Date().getHours(); return h < 5 ? "Gute Nacht" : h < 11 ? "Guten Morgen" : h < 17 ? "Guten Tag" : h < 22 ? "Guten Abend" : "Gute Nacht"; }
+  function chip(txt, cls) { return '<span class="chip ' + (cls || "") + '">' + esc(txt) + "</span>"; }
+  function statusChip(s) { return s === "bezahlt" ? chip("✓ bezahlt", "good") : s === "offen" ? chip("● offen", "wine") : chip("? prüfen", "warn"); }
+  function areaChip(b) { return filter === "alle" && b === "firma" ? chip("bomela", "firm") : ""; }
+  function pendChip(x) { return x.pending ? (x.saved ? chip("gesichert · kommt beim Update in die Tabelle", "firm") : chip("✎ neu · noch nicht gesichert", "warn")) : ""; }
+  function pendDel(x) { return x.pending ? '<button class="del" data-act="delp" data-id="' + esc(x.pid) + '" aria-label="Eigenen Eintrag entfernen">×</button>' : ""; }
+  function srcLine(q) { return q ? '<div class="src">' + ic("pin") + "<span>" + esc(q) + "</span></div>" : ""; }
+  function banner() {
+    var pend = getPending(), uns = pend.filter(function (p) { return !p.exportedAt; }).length;
+    var pb = uns ? '<div class="banner pend"><div><b>' + uns + ' eigene' + (uns > 1 ? ' Einträge' : 'r Eintrag') + ' noch nicht gesichert.</b> Sichere sie in iCloud Drive → Finanzen, dann übernehme ich sie beim nächsten Update in Finanzen.xlsx.</div><button data-act="export">Sichern</button></div>' : "";
+    if (!RAW.meta.demo) return pb;
+    return pb + _demoBanner();
+  }
+  function _demoBanner() {
+    return '<div class="banner"><div><b>Beispieldaten.</b> Das sind noch nicht deine Zahlen. Lade deine Finanzen.xlsx, dann erscheinen hier deine echten Daten.</div><button data-act="sheet">Laden</button></div>';
+  }
+
+  function renderHome(c) {
+    var name = filter === "firma" ? "bomela" : "Lea";
+    var h = banner();
+    h += '<section class="hero"><div class="ring"></div><div class="ring b"></div>' +
+      '<div class="hello">' + greet() + ", " + esc(name) + "</div>" +
+      '<div class="label">Fixkosten pro Monat</div>' +
+      '<div class="big num"><small>CHF</small><span data-count="' + c.month + '">' + chfShort(c.month) + "</span></div>" +
+      '<div class="sub"><div>Pro Jahr<b class="num">CHF ' + chfShort(c.year) + "</b></div>" +
+      "<div>Einnahmen / Monat<b class=\"num\">" + (c.inYear ? "CHF " + chfShort(c.inYear / 12) : "–") + "</b></div>" +
+      (c.inYear ? "<div>Bleibt / Monat<b class=\"num\">CHF " + chfShort(c.inYear / 12 - c.month) + "</b></div>" : "") + "</div>" +
+      '<div class="stamp">⟳ Letztes Update: ' + dCH(fromIso(RAW.meta.updated)) + " · " + esc(RAW.meta.source) + "</div>" +
+      (c.unknown ? '<div class="stamp" style="margin-left:6px">' + c.unknown + " Betrag/Rhythmus prüfen</div>" : "") +
+      "</section>";
+    h += '<div class="tiles">' +
+      '<button class="tile' + (c.overdue.length ? " alert" : "") + '" data-go="rech"><div class="t">' + (c.overdue.length ? "⚠︎ " : "") + 'Überfällig</div><div class="v num">' + c.overdue.length + '</div><div class="s">' + (c.overdue.length ? "sofort ansehen" : "alles im grünen") + "</div></button>" +
+      '<button class="tile" data-go="rech"><div class="t">Offen</div><div class="v num">' + c.open.length + '</div><div class="s num">CHF ' + chfShort(c.openSum) + "</div></button>" +
+      '<button class="tile" data-go="abos"><div class="t">Abos</div><div class="v num">' + D.abos.filter(inF).length + '</div><div class="s">Fixkosten</div></button></div>';
+    h += '<div class="grid two">';
+    // due
+    h += '<section class="card"><h2>Nächste 60 Tage <span class="hint">' + c.due.length + " Einträge</span></h2>";
+    if (!c.due.length) h += '<div class="empty">Nichts fällig. Geniess es ✨</div>';
+    else {
+      h += '<ul class="due">';
+      c.due.slice(0, 12).forEach(function (x) {
+        var d = x.date;
+        h += '<li class="' + (x.over ? "over" : "") + '"><div class="cal">' + (d ? '<div class="d">' + d.getDate() + '</div><div class="m">' + MON[d.getMonth()] + "</div>" : '<div class="d">?</div><div class="m">prüfen</div>') + "</div>" +
+          '<div><div class="ttl">' + esc(x.title) + '</div><div class="meta"><span class="when">' + (d ? (x.over ? "überfällig " + rel(d) : rel(d)) : "Datum fehlt") + "</span><span>" + esc(x.sub) + "</span>" + areaChip(x.bereich) + "</div></div>" +
+          '<div class="amt num">' + (x.amt != null ? chf(x.amt) : (x.kind === "Kündigungsfrist" ? chip("Frist", "warn") : "")) + "</div></li>";
+      });
+      h += "</ul>";
+      if (c.due.length > 12) h += '<div class="empty">+ ' + (c.due.length - 12) + " weitere</div>";
+    }
+    h += "</section>";
+    // donut
+    h += '<section class="card"><h2>Zahlungsplan <span class="hint">nächste 12 Monate</span></h2><div id="plan-box">' + renderPlan() + "</div></section>";
+    h += '<section class="card"><h2>Fixkosten nach Kategorie <span class="hint">pro Jahr</span></h2>' + donut(c) + "</section>";
+    h += "</div>";
+    // tax
+    if (filter !== "firma" && D.steuern.length) {
+      var ok = c.tax.filter(function (x) { return x === "ok"; }).length, miss = c.tax.filter(function (x) { return x === "miss"; }).length, n = c.tax.length;
+      h += '<section class="card" style="margin-top:14px;cursor:pointer" data-go="tax"><h2>Steuern 2026 <span class="hint">Unterlagen</span></h2>' +
+        '<div class="tax-head"><div class="pct num">' + ok + "/" + n + '</div><div style="font-size:13px;color:var(--ink-2);line-height:1.4">vorhanden · ' + miss + " fehlen · " + (n - ok - miss) + " prüfen</div></div>" +
+        '<div class="meter">' + c.tax.map(function (x) { return '<i style="flex:1;background:' + (x === "ok" ? "var(--good)" : x === "miss" ? "var(--bad)" : "var(--gold)") + '"></i>'; }).join("") + "</div></section>";
+    }
+    h += '<p class="note">Nur zum Anschauen · Daten aus Finanzen.xlsx · läuft offline<br>Keine Steuerberatung. Bei Unsicherheit «prüfen».</p>';
+    return h;
+  }
+
+  function donut(c) {
+    var total = c.cats.reduce(function (s, x) { return s + x.v; }, 0);
+    if (!total) return '<div class="empty">Noch keine Fixkosten erfasst.</div>';
+    var R = 78, r = 52, cx = 85, cy = 85, a0 = -Math.PI / 2, paths = "", gap = c.cats.length > 1 ? 0.025 : 0;
+    c.cats.forEach(function (x, i) {
+      var frac = x.v / total, a1 = a0 + frac * Math.PI * 2, s = a0 + gap / 2, e = a1 - gap / 2;
+      if (frac >= 0.9999) { s = -Math.PI / 2; e = s + Math.PI * 2 - 0.0001; }
+      var large = e - s > Math.PI ? 1 : 0;
+      var p = "M" + (cx + R * Math.cos(s)) + "," + (cy + R * Math.sin(s)) + " A" + R + "," + R + " 0 " + large + " 1 " + (cx + R * Math.cos(e)) + "," + (cy + R * Math.sin(e)) +
+        " L" + (cx + r * Math.cos(e)) + "," + (cy + r * Math.sin(e)) + " A" + r + "," + r + " 0 " + large + " 0 " + (cx + r * Math.cos(s)) + "," + (cy + r * Math.sin(s)) + "Z";
+      paths += '<path d="' + p + '" fill="' + (x.other ? OTHER : PALETTE[i]) + '" data-i="' + i + '" data-tip="' + esc(x.k) + ": CHF " + chfShort(x.v) + " / Jahr (" + Math.round(frac * 100) + '%)"/>';
+      a0 = a1;
+    });
+    var svg = '<svg viewBox="0 0 170 170" role="img" aria-label="Fixkosten nach Kategorie">' + paths +
+      '<text x="85" y="80" text-anchor="middle" class="dc-l">pro Monat</text><text x="85" y="102" text-anchor="middle" class="dc-v num">' + chfShort(total / 12) + "</text></svg>";
+    var lg = '<ul class="legend">' + c.cats.map(function (x, i) {
+      var col = x.other ? OTHER : PALETTE[i];
+      return '<li data-i="' + i + '"><span class="sw" style="background:' + col + '"></span><span>' + esc(x.k) + '</span><span class="v num">' + chfShort(x.v / 12) + '<span class="p">' + Math.round(x.v / total * 100) + '%</span></span><span class="bar"><i style="width:' + (x.v / c.cats[0].v * 100) + "%;background:" + col + '"></i></span></li>';
+    }).join("") + "</ul>";
+    return '<div class="donut-wrap">' + svg + "<div>" + lg + '<div style="font-size:11px;color:var(--ink-3);margin:6px 6px 0">CHF pro Monat · Anteil</div></div></div>';
+  }
+
+  var regState = { rech: { q: "", f: "alle" }, abos: { q: "", f: "alle" }, ein: { q: "", f: "alle" }, tax: { q: "", f: "alle" }, firma: { q: "", f: "alle" } };
+  function regShell(id, title, totLabel, totVal, filters) {
+    var st = regState[id];
+    return banner() + '<div class="reg-head"><h2>' + title + '</h2><div class="tot">' + totLabel + "<b class=\"num\">" + totVal + "</b></div></div>" +
+      '<label class="search">' + ic("search") + '<input type="search" placeholder="Suchen …" data-q="' + id + '" value="' + esc(st.q) + '" autocomplete="off"></label>' +
+      (filters ? '<div class="filters">' + filters.map(function (f) { return '<button data-f="' + id + '" data-v="' + f[0] + '" aria-pressed="' + (st.f === f[0]) + '">' + f[1] + "</button>"; }).join("") + "</div>" : "") +
+      '<div class="list" id="list-' + id + '"></div>';
+  }
+  function match(q, arr) { if (!q) return true; var n = norm(q); return norm(arr.join(" ")).indexOf(n) >= 0; }
+
+  function listRech() {
+    var st = regState.rech, t = today();
+    var rows = D.rechnungen.filter(inF).filter(function (r) {
+      var d = fromIso(r.faellig), over = r.status !== "bezahlt" && d && d < t;
+      if (st.f === "ueber" && !over) return false;
+      if (st.f !== "alle" && st.f !== "ueber" && r.status !== st.f) return false;
+      return match(st.q, [r.absender, r.kategorie, r.quelle, r.status, r.betrag]);
+    }).sort(function (a, b) { var p = function (r) { return r.status === "bezahlt" ? 1 : 0; }; return p(a) - p(b) || (a.faellig || "9").localeCompare(b.faellig || "9"); });
+    return rows.map(function (r) {
+      var d = fromIso(r.faellig), over = r.status !== "bezahlt" && d && d < t;
+      return '<div class="item' + (over ? " over" : "") + '"><div class="av" style="background:' + (over ? "var(--bad)" : hashColor(r.absender)) + '">' + esc(initials(r.absender)) + "</div>" +
+        '<div><div class="ttl">' + esc(r.absender) + '</div><div class="meta">' + statusChip(r.status) + (over ? chip("⚠︎ überfällig", "bad") : "") + areaChip(r.bereich) + pendChip(r) + clip("rechnung", r.absender, r.betrag) +
+        "<span>fällig " + (d ? dCH(d) + " · " + rel(d) : "prüfen") + "</span></div>" + srcLine(r.quelle) + pendDel(r) + "</div>" +
+        '<div class="amt num">' + chf(r.betrag) + (r.kategorie ? "<small>" + esc(r.kategorie) + "</small>" : "") + "</div></div>";
+    });
+  }
+  function listAbos() {
+    var st = regState.abos;
+    var rows = D.abos.filter(inF).filter(function (a) {
+      if (st.f !== "alle" && (a.kategorie || "Übrige") !== st.f) return false;
+      return match(st.q, [a.name, a.kategorie, a.rhythmus, a.quelle, a.frist]);
+    }).sort(function (a, b) { return (b.jahr || 0) - (a.jahr || 0); });
+    return rows.map(function (a) {
+      var v = fromIso(a.verl);
+      return '<div class="item"><div class="av" style="background:' + hashColor(a.kategorie) + '">' + esc(initials(a.name)) + "</div>" +
+        '<div><div class="ttl">' + esc(a.name) + '</div><div class="meta">' + chip(a.rhythmus || "prüfen") + areaChip(a.bereich) + pendChip(a) + clip("abo", a.name, a.betrag) +
+        "<span>" + (v ? "verlängert " + dCH(v) : a.verlText ? esc(a.verlText) : "Verlängerung –") + "</span>" + (a.frist ? "<span>· Kündigung " + esc(a.frist) + "</span>" : "") + "</div>" + srcLine(a.quelle) + pendDel(a) + "</div>" +
+        '<div class="amt num">' + chf(a.betrag) + "<small>" + (a.jahr != null ? "CHF " + chfShort(a.jahr) + " / Jahr" : "Jahr prüfen") + "</small></div></div>";
+    });
+  }
+  function listEin() {
+    var st = regState.ein;
+    return D.einnahmen.filter(inF).filter(function (e) { return match(st.q, [e.name, e.rhythmus, e.quelle]); }).sort(function (a, b) { return (b.betrag || 0) - (a.betrag || 0); }).map(function (e) {
+      var d = fromIso(e.datum);
+      return '<div class="item"><div class="av" style="background:var(--good)">' + esc(initials(e.name)) + "</div>" +
+        '<div><div class="ttl">' + esc(e.name) + '</div><div class="meta">' + (e.rhythmus ? chip(e.rhythmus) : "") + areaChip(e.bereich) + pendChip(e) + clip("einnahme", e.name, e.betrag) + (d ? "<span>" + dCH(d) + "</span>" : "") + "</div>" + srcLine(e.quelle) + pendDel(e) + "</div>" +
+        '<div class="amt num" style="color:var(--good)">+ ' + chf(e.betrag) + "</div></div>";
+    });
+  }
+  function listTax() {
+    var st = regState.tax, c = calc();
+    return D.steuern.map(function (s, i) { return { s: s, k: c.tax[i] }; }).filter(function (x) {
+      if (st.f !== "alle" && x.k !== st.f) return false; return match(st.q, [x.s.punkt, x.s.woher, x.s.quelle, x.s.status]);
+    }).map(function (x) {
+      var s = x.s, sym = x.k === "ok" ? "✓" : x.k === "miss" ? "!" : "?", lab = x.k === "ok" ? chip("✓ vorhanden", "good") : x.k === "miss" ? chip("! fehlt", "bad") : chip("? prüfen", "warn");
+      return '<div class="item tax-item ' + x.k + '"><div class="av">' + sym + "</div><div><div class=\"ttl\">" + esc(s.punkt) + '</div><div class="meta">' + lab + (s.woher ? "<span>" + esc(s.woher) + "</span>" : "") + "</div>" + srcLine(s.quelle) + "</div><div></div></div>";
+    });
+  }
+  function listFirma() {
+    var st = regState.firma;
+    return D.firma.filter(function (f) { if (st.f !== "alle" && norm(f.art).indexOf(st.f) < 0) return false; return match(st.q, [f.art, f.name, f.kategorie, f.quelle, f.status]); }).map(function (f) {
+      var d = fromIso(f.datum), inc = /einnahm|ertrag|honorar|auftrag/.test(norm(f.art));
+      return '<div class="item"><div class="av" style="background:#6a5ad0">' + esc(initials(f.name)) + "</div>" +
+        '<div><div class="ttl">' + esc(f.name) + '</div><div class="meta">' + chip(f.art || "prüfen", "firm") + pendChip(f) + clip(/einnahm|ertrag|honorar|auftrag/.test(norm(f.art)) ? "einnahme" : /abo|fix|lizenz|vertrag/.test(norm(f.art)) ? "abo" : "rechnung", f.name, f.betrag) + (f.status ? chip(f.status) : "") + (f.rhythmus ? "<span>" + esc(f.rhythmus) + "</span>" : "") + (d ? "<span>" + dCH(d) + "</span>" : "") + "</div>" + srcLine(f.quelle) + "</div>" +
+        '<div class="amt num"' + (inc ? ' style="color:var(--good)">+ ' : ">") + chf(f.betrag) + "</div></div>";
+    });
+  }
+  var LISTS = { rech: listRech, abos: listAbos, ein: listEin, tax: listTax, firma: listFirma };
+  function fillList(id) {
+    var el = $("#list-" + id); if (!el) return;
+    var items = LISTS[id]();
+    el.innerHTML = items.length ? items.join("") : '<div class="empty" style="grid-column:1/-1">Keine Einträge gefunden.</div>';
+  }
+
+  function render() {
+    var c = calc();
+    $("#v-home").innerHTML = renderHome(c);
+    var cats = []; D.abos.filter(inF).forEach(function (a) { var k = a.kategorie || "Übrige"; if (cats.indexOf(k) < 0) cats.push(k); });
+    $("#v-rech").innerHTML = regShell("rech", "Rechnungen", "offen", "CHF " + chfShort(c.openSum), [["alle", "Alle"], ["offen", "Offen"], ["ueber", "Überfällig"], ["prüfen", "Prüfen"], ["bezahlt", "Bezahlt"]]);
+    $("#v-abos").innerHTML = regShell("abos", "Abos & Fixkosten", "pro Jahr", "CHF " + chfShort(c.year), [["alle", "Alle"]].concat(cats.map(function (k) { return [k, k]; })));
+    $("#v-ein").innerHTML = regShell("ein", "Einnahmen", "pro Jahr (regelmässig)", c.inYear ? "CHF " + chfShort(c.inYear) : "–", null);
+    var ok = c.tax.filter(function (x) { return x === "ok"; }).length;
+    $("#v-tax").innerHTML = regShell("tax", "Steuern 2026", "vorhanden", ok + " von " + c.tax.length, [["alle", "Alle"], ["miss", "Fehlt"], ["chk", "Prüfen"], ["ok", "Vorhanden"]]) +
+      '<p class="note">Checkliste für die Steuererklärung (Kanton Solothurn). Keine Steuerberatung.</p>';
+    $("#v-firma").innerHTML = regShell("firma", "Firma bomela", "Einträge", String(D.firma.length), [["alle", "Alle"], ["rechnung", "Rechnungen"], ["abo", "Abos"], ["einnahme", "Einnahmen"]]) +
+      '<p class="note">Getrennt von deinen privaten Finanzen.</p>';
+    Object.keys(LISTS).forEach(fillList);
+    var b = $("#badge"); if (b) { b.textContent = c.overdue.length; b.style.display = c.overdue.length ? "grid" : "none"; }
+    $("#sub").textContent = "Stand " + dCH(fromIso(RAW.meta.updated));
+    countUp();
+  }
+
+  function countUp() {
+    $$("[data-count]").forEach(function (el) {
+      var to = +el.getAttribute("data-count"); if (!to || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      var t0 = performance.now(), dur = 900;
+      (function f(t) { var p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3); el.textContent = chfShort(to * e); if (p < 1) requestAnimationFrame(f); })(t0);
+    });
+  }
+
+  /* ---------------- interactions ---------------- */
+  function setTab(t) {
+    tab = t;
+    $$(".view").forEach(function (v) { v.classList.toggle("on", v.id === "v-" + t); });
+    $$(".tabbar button").forEach(function (b) { b.setAttribute("aria-current", b.dataset.tab === t ? "page" : "false"); });
+    window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
+  }
+  function setFilter(f) {
+    filter = f; localStorage.setItem(FILTER_KEY, f);
+    var btns = $$(".seg button"), pill = $(".seg .pill");
+    btns.forEach(function (b, i) { var on = b.dataset.filter === f; b.setAttribute("aria-pressed", on); if (on) { pill.style.width = b.offsetWidth + "px"; pill.style.transform = "translateX(" + b.offsetLeft + "px)"; } });
+    render();
+  }
+  function toast(msg) { var t = $("#toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(function () { t.classList.remove("on"); }, 2800); }
+  function sheetOpen(sel) { $$(".sheet").forEach(function (x) { x.classList.toggle("on", x.matches(sel)); }); $("#sheet-bg").classList.add("on"); }
+  function sheetClose() { $$(".sheet").forEach(function (x) { x.classList.remove("on"); }); $("#sheet-bg").classList.remove("on"); }
+  function sheet(on) { if (on) { sheetInfo(); sheetOpen("#sheet"); } else sheetClose(); }
+  function sheetInfo() {
+    $("#sheet-status").innerHTML = "Angezeigt: <b>" + esc(RAW.meta.source) + "</b><br>Stand: " + dCH(fromIso(RAW.meta.updated)) +
+      (RAW.meta.importedAt ? "<br>Geladen am: " + new Date(RAW.meta.importedAt).toLocaleString("de-CH") : "") +
+      "<br>Eigene Einträge: " + getPending().length + " (" + getPending().filter(function (p) { return !p.exportedAt; }).length + " ungesichert)" + "<br>Offline bereit: " + (navigator.serviceWorker && navigator.serviceWorker.controller ? "ja ✓" : location.protocol === "file:" ? "ja (Datei)" : "nach dem ersten Öffnen");
+  }
+  function importFile(file) {
+    if (!file) return;
+    if (typeof XLSX === "undefined") { toast("Excel-Leser fehlt. Bitte App einmal online öffnen."); return; }
+    var fr = new FileReader();
+    fr.onload = function () {
+      try {
+        var wb = XLSX.read(new Uint8Array(fr.result), { type: "array", cellDates: true });
+        var data = fromWorkbook(wb, file.lastModified ? new Date(file.lastModified) : today());
+        data.meta.importedAt = new Date().toISOString();
+        data.meta.source = file.name || "Finanzen.xlsx";
+        var n = data.rechnungen.length + data.abos.length + data.einnahmen.length + data.steuern.length + data.firma.length;
+        if (!n) { toast("Keine passenden Blätter gefunden. Bitte Finanzen.xlsx wählen."); return; }
+        localStorage.setItem(STORE, JSON.stringify(data));
+        var have = {}, E = expand(data);
+        E.rechnungen.forEach(function (r) { have[pendKey("rechnung", r.absender, r.betrag)] = 1; });
+        E.abos.forEach(function (r) { have[pendKey("abo", r.name, r.betrag)] = 1; });
+        E.einnahmen.forEach(function (r) { have[pendKey("einnahme", r.name, r.betrag)] = 1; });
+        var before = getPending(), left = before.filter(function (p) { return !have[pendKey(p.t, p.f.name, p.f.betrag)]; });
+        setPending(left);
+        load(); render(); sheet(false); toast("✓ " + n + " Einträge geladen" + (before.length - left.length ? ", " + (before.length - left.length) + " eigene sind jetzt in der Tabelle" : "") + ".");
+      } catch (e) { toast("Datei konnte nicht gelesen werden."); }
+    };
+    fr.readAsArrayBuffer(file);
+  }
+
+  function bind() {
+    document.addEventListener("click", function (e) {
+      var t = e.target.closest("[data-tab],[data-filter],[data-go],[data-act],[data-f],[data-addtype],[data-plan]"); if (!t) return;
+      if (t.dataset.tab) setTab(t.dataset.tab);
+      else if (t.dataset.filter) setFilter(t.dataset.filter);
+      else if (t.dataset.go) setTab(t.dataset.go);
+      else if (t.dataset.f) { regState[t.dataset.f].f = t.dataset.v; $$('[data-f="' + t.dataset.f + '"]').forEach(function (b) { b.setAttribute("aria-pressed", b === t); }); fillList(t.dataset.f); }
+      else if (t.dataset.act === "sheet") sheet(true);
+      else if (t.dataset.act === "close") sheet(false);
+      else if (t.dataset.act === "pick") $("#file").click();
+      else if (t.dataset.act === "add") openAdd();
+      else if (t.dataset.act === "beleg") openBeleg(t.dataset.key);
+      else if (t.dataset.act === "attach") { attachKey = t.dataset.key; $("#attach-file").click(); }
+      else if (t.dataset.act === "vclose") { $("#viewer").classList.remove("on"); }
+      else if (t.dataset.act === "vdel") { belegDel(t.dataset.key).then(belegIndex).then(function () { $("#viewer").classList.remove("on"); render(); toast("Beleg aus der App entfernt (Original bleibt, wo es ist)."); }); }
+      else if (t.dataset.plan) { planSel = +t.dataset.plan; $("#plan-box").innerHTML = renderPlan(); }
+      else if (t.dataset.act === "export") exportPending();
+      else if (t.dataset.act === "delp") { setPending(getPending().filter(function (p) { return p.id !== t.dataset.id; })); load(); render(); toast("Eigener Eintrag entfernt."); }
+      else if (t.dataset.addtype) { addType = t.dataset.addtype; renderForm(); }
+      else if (t.dataset.act === "demo") { localStorage.removeItem(STORE); RAW = demo(); D = RAW; render(); sheet(false); toast("Beispieldaten werden angezeigt."); }
+    });
+    document.addEventListener("input", function (e) { var id = e.target.dataset && e.target.dataset.q; if (id) { regState[id].q = e.target.value; fillList(id); } });
+    $("#addform").addEventListener("submit", saveAdd);
+    $("#add-file").addEventListener("change", function (e) { var f = e.target.files[0]; $("#add-file-name").textContent = f ? "📎 " + f.name : "Foto oder PDF wählen"; });
+    $("#attach-file").addEventListener("change", function (e) { var f = e.target.files[0]; e.target.value = ""; if (!f || !attachKey) return; attach(attachKey, f).then(function () { render(); toast("📎 Beleg angehängt. Bleibt nur auf diesem Gerät."); }); });
+    $("#file").addEventListener("change", function (e) { importFile(e.target.files[0]); e.target.value = ""; });
+    // donut hover / tap
+    var tip = $("#tip");
+    function hi(i) {
+      $$(".donut-wrap path").forEach(function (p) { p.classList.toggle("dim", i != null && p.dataset.i != i); p.classList.toggle("hi", p.dataset.i == i); });
+      $$(".legend li").forEach(function (l) { l.classList.toggle("hi", l.dataset.i == i); });
+    }
+    document.addEventListener("pointerover", function (e) {
+      var p = e.target.closest(".donut-wrap path,.legend li");
+      if (!p) { hi(null); tip.classList.remove("on"); return; }
+      hi(p.dataset.i);
+      var path = $('.donut-wrap path[data-i="' + p.dataset.i + '"]');
+      if (path && e.target.tagName === "path") { tip.textContent = path.dataset.tip; tip.classList.add("on"); }
+    });
+    document.addEventListener("pointermove", function (e) { if (tip.classList.contains("on")) { tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 12) + "px"; tip.style.top = (e.clientY - 38) + "px"; } });
+    window.addEventListener("resize", function () { setFilter(filter); });
+  }
+
+  /* ---------------- Belege (nur auf dem Gerät, IndexedDB) ---------------- */
+  var BELEGE = {}; // key -> {name,type,size}
+  function idb() {
+    return new Promise(function (res, rej) {
+      if (!window.indexedDB) return rej("no idb");
+      var r = indexedDB.open("finanzen-belege", 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore("b"); };
+      r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); };
+    });
+  }
+  function idbDo(mode, fn) { return idb().then(function (db) { return new Promise(function (res, rej) { var tx = db.transaction("b", mode), st = tx.objectStore("b"), out = fn(st); tx.oncomplete = function () { res(out && out.result !== undefined ? out.result : out); }; tx.onerror = function () { rej(tx.error); }; }); }); }
+  function belegPut(key, rec) { return idbDo("readwrite", function (st) { st.put(rec, key); }); }
+  function belegGet(key) { return idbDo("readonly", function (st) { return st.get(key); }); }
+  function belegDel(key) { return idbDo("readwrite", function (st) { st.delete(key); }); }
+  function belegIndex() {
+    return idbDo("readonly", function (st) { var out = {}; var c = st.openCursor(); c.onsuccess = function () { var cur = c.result; if (cur) { out[cur.key] = { name: cur.value.name, type: cur.value.type, size: cur.value.blob.size }; cur.continue(); } }; return { get result() { return out; } }; })
+      .then(function (o) { BELEGE = o || {}; }).catch(function () { BELEGE = {}; });
+  }
+  function rowKey(t, name, betrag) { return pendKey(t, name, betrag); }
+  function shrink(file) {
+    if (!/^image\//.test(file.type) || /gif|svg/.test(file.type)) return Promise.resolve(file);
+    return new Promise(function (res) {
+      var img = new Image(), u = URL.createObjectURL(file);
+      img.onload = function () {
+        var m = 1800, w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, m / Math.max(w, h));
+        var cv = document.createElement("canvas"); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u);
+        cv.toBlob(function (b) { res(b && b.size < file.size ? b : file); }, "image/jpeg", 0.82);
+      };
+      img.onerror = function () { URL.revokeObjectURL(u); res(file); };
+      img.src = u;
+    });
+  }
+  function attach(key, file) {
+    if (!file) return Promise.resolve();
+    return shrink(file).then(function (b) {
+      var ext = /pdf/.test(file.type) ? "pdf" : /^image/.test(b.type || file.type) ? "jpg" : (file.name.split(".").pop() || "dat");
+      return belegPut(key, { name: (file.name || "Beleg").replace(/\.[^.]+$/, "") + "." + ext, type: b.type || file.type, blob: b, addedAt: new Date().toISOString() });
+    }).then(belegIndex);
+  }
+  function openBeleg(key) {
+    belegGet(key).then(function (r) {
+      if (!r) return toast("Beleg nicht gefunden.");
+      var u = URL.createObjectURL(r.blob), v = $("#viewer");
+      $("#viewer-body").innerHTML = /^image/.test(r.type) ? '<img src="' + u + '" alt="Beleg">' : '<iframe src="' + u + '" title="Beleg"></iframe>';
+      $("#viewer-open").href = u; $("#viewer-open").download = r.name; $("#viewer-name").textContent = r.name;
+      $("#viewer-del").dataset.key = key;
+      v.classList.add("on");
+    });
+  }
+  function clip(t, name, betrag) {
+    var k = rowKey(t, name, betrag), has = BELEGE[k];
+    return has ? '<button class="chip clip" data-act="beleg" data-key="' + esc(k) + '">📎 Beleg</button>'
+      : '<button class="chip clip add" data-act="attach" data-key="' + esc(k) + '">＋ Beleg</button>';
+  }
+
+  /* ---------------- Zahlungsplan ---------------- */
+  function plan() {
+    var t = today(), start = new Date(t.getFullYear(), t.getMonth(), 1), months = [];
+    for (var i = 0; i < 12; i++) months.push({ d: new Date(start.getFullYear(), start.getMonth() + i, 1), sum: 0, items: [] });
+    var undated = [];
+    function idx(d) { return (d.getFullYear() - start.getFullYear()) * 12 + d.getMonth() - start.getMonth(); }
+    D.abos.filter(inF).forEach(function (a) {
+      var f = factor(a.rhythmus), b = a.betrag; if (b == null || !f) return;
+      if (f === 12 || f === 52) { var per = f === 12 ? b : b * 52 / 12; months.forEach(function (m) { m.sum += per; m.items.push({ n: a.name, v: per, k: "Abo · " + a.rhythmus }); }); return; }
+      var v = fromIso(a.verl); if (!v) { undated.push({ n: a.name, v: b, k: a.rhythmus }); return; }
+      var step = 12 / f;
+      for (var j = -24; j < 24; j++) { var x = idx(v) + j * step; if (x >= 0 && x < 12) { months[x].sum += b; months[x].items.push({ n: a.name, v: b, k: "Abo · " + a.rhythmus }); } }
+    });
+    D.rechnungen.filter(inF).forEach(function (r) {
+      if (r.status === "bezahlt" || r.betrag == null) return; var d = fromIso(r.faellig); if (!d) return;
+      var x = Math.max(0, idx(d)); if (x < 12) { months[x].sum += r.betrag; months[x].items.push({ n: r.absender, v: r.betrag, k: d < t ? "Rechnung · überfällig" : "Rechnung", over: d < t }); }
+    });
+    months.forEach(function (m) { m.items.sort(function (a, b) { return b.v - a.v; }); });
+    return { months: months, undated: undated };
+  }
+  var planSel = 0;
+  function renderPlan() {
+    var P = plan(), max = Math.max.apply(null, P.months.map(function (m) { return m.sum; }).concat([1]));
+    var avg = P.months.reduce(function (s, m) { return s + m.sum; }, 0) / 12;
+    var h = '<div class="plan" role="list">' + P.months.map(function (m, i) {
+      var hi = m.sum > avg * 1.15;
+      return '<button class="pm' + (i === planSel ? " sel" : "") + (hi ? " peak" : "") + '" data-plan="' + i + '" role="listitem" aria-label="' + MON[m.d.getMonth()] + " CHF " + chfShort(m.sum) + '">' +
+        '<span class="pv num">' + (m.sum >= 1000 ? (m.sum / 1000).toFixed(1).replace(".0", "") + "k" : chfShort(m.sum)) + '</span><span class="pb"><i style="height:' + Math.max(4, m.sum / max * 100) + '%"></i></span><span class="pl">' + MON[m.d.getMonth()] + "</span></button>";
+    }).join("") + "</div>";
+    var m = P.months[planSel];
+    h += '<div class="pdetail"><div class="pdh"><b>' + m.d.toLocaleDateString("de-CH", { month: "long", year: "numeric" }) + '</b><span class="num">CHF ' + chfShort(m.sum) + "</span></div>" +
+      (m.items.length ? '<ul class="plist">' + m.items.map(function (x) { return '<li class="' + (x.over ? "over" : "") + '"><span>' + esc(x.n) + "<small>" + esc(x.k) + '</small></span><span class="num">' + chf(x.v) + "</span></li>"; }).join("") + "</ul>" : '<div class="empty">Nichts geplant.</div>') + "</div>";
+    if (P.undated.length) h += '<div class="mini" style="margin-top:8px">Ohne Datum, darum nicht eingeplant: ' + P.undated.map(function (x) { return esc(x.n); }).join(", ") + " (prüfen)</div>";
+    h += '<div class="mini" style="margin-top:6px">Dunkle Balken = teurere Monate als üblich. Monatliche Abos sind jeden Monat drin.</div>';
+    return h;
+  }
+
+  /* ---------------- eigene Einträge ---------------- */
+  var addType = "rechnung", attachKey = null;
+  var FORMS = {
+    rechnung: [["name", "Absender", "text", "z.B. Krankenkasse"], ["betrag", "Betrag in CHF", "num"], ["datum", "Fällig am", "date"], ["status", "Status", "sel", ["offen", "bezahlt", "prüfen"]], ["kategorie", "Kategorie", "text", "z.B. Versicherung"], ["quelle", "Quelle / Notiz", "text", "z.B. Brief vom 3.12."]],
+    abo: [["name", "Name", "text", "z.B. Fitness"], ["betrag", "Betrag in CHF", "num"], ["rhythmus", "Rhythmus", "sel", ["monatlich", "quartalsweise", "halbjährlich", "jährlich"]], ["kategorie", "Kategorie", "text", "z.B. Freizeit & Abos"], ["datum", "Nächste Verlängerung", "date"], ["frist", "Kündigungsfrist", "text", "z.B. 3 Monate"], ["quelle", "Quelle / Notiz", "text", ""]],
+    einnahme: [["name", "Bezeichnung", "text", "z.B. Amazon KDP"], ["betrag", "Betrag in CHF", "num"], ["rhythmus", "Rhythmus", "sel", ["einmalig", "monatlich", "jährlich"]], ["datum", "Datum", "date"], ["quelle", "Quelle / Notiz", "text", ""]]
+  };
+  function renderForm() {
+    $$("[data-addtype]").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.addtype === addType); });
+    $("#add-fields").innerHTML = FORMS[addType].map(function (f) {
+      var inp = f[2] === "sel" ? '<select name="' + f[0] + '">' + f[3].map(function (o) { return "<option>" + o + "</option>"; }).join("") + "</select>"
+        : '<input name="' + f[0] + '" ' + (f[2] === "num" ? 'inputmode="decimal" placeholder="0.00"' : f[2] === "date" ? 'type="date"' : 'placeholder="' + esc(f[3] || "") + '"') + (f[0] === "name" ? " required" : "") + ">";
+      return '<label class="fld"><span>' + f[1] + "</span>" + inp + "</label>";
+    }).join("");
+  }
+  function openAdd() { renderForm(); $("#add-bereich").value = filter === "firma" ? "firma" : "privat"; sheetOpen("#addsheet"); }
+  function saveAdd(e) {
+    e.preventDefault();
+    var fd = new FormData($("#addform")), f = {};
+    FORMS[addType].forEach(function (x) { f[x[0]] = clean(fd.get(x[0]) || ""); });
+    if (!f.name) { toast("Bitte einen Namen eingeben."); return; }
+    f.betrag = parseAmount(f.betrag);
+    if (!f.quelle) f.quelle = "Eingabe in der App am " + dCH(today());
+    var bf = $("#add-file").files[0];
+    var list = getPending();
+    list.push({ id: "app-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: addType, bereich: $("#add-bereich").value, f: f, createdAt: new Date().toISOString() });
+    setPending(list);
+    attach(rowKey(addType, f.name, f.betrag), bf).then(function () { $("#add-file").value = ""; $("#add-file-name").textContent = "Foto oder PDF wählen"; load(); render(); sheetClose(); toast("✓ Gespeichert" + (bf ? " mit Beleg" : "") + ". Denk ans Sichern für die Tabelle."); });
+  }
+  var REG = { rechnung: "Rechnungen", abo: "Abos & Fixkosten", einnahme: "Einnahmen" };
+    function exportPending() {
+    var list = getPending();
+    if (!list.length) { toast("Nichts Neues zum Sichern."); return; }
+    _export(list, function () { });
+  }
+  function _export(list, after) {
+    var out = { typ: "finanzplaner-eintraege", version: 1, erstellt: new Date().toISOString(), hinweis: "Wird beim nächsten Update in Finanzen.xlsx übernommen und danach gelöscht.",
+      eintraege: list.map(function (p) {
+        var f = p.f, row = p.t === "rechnung" ? { "Absender": f.name, "Betrag in CHF": f.betrag, "fällig am": f.datum, "Status": f.status, "Kategorie": f.kategorie, "Quelle": f.quelle }
+          : p.t === "abo" ? { "Name": f.name, "Kategorie": f.kategorie, "Betrag": f.betrag, "Rhythmus": f.rhythmus, "Kosten pro Jahr": f.betrag != null && factor(f.rhythmus) ? f.betrag * factor(f.rhythmus) : null, "nächste Verlängerung": f.datum, "Kündigungsfrist": f.frist, "Quelle": f.quelle }
+          : { "Bezeichnung": f.name, "Betrag": f.betrag, "Rhythmus": f.rhythmus, "Datum": f.datum, "Quelle": f.quelle };
+        return { id: p.id, blatt: p.bereich === "firma" ? "Firma bomela" : REG[p.t], art: p.bereich === "firma" ? { rechnung: "Rechnung", abo: "Abo", einnahme: "Einnahme" }[p.t] : undefined, bereich: p.bereich, erfasst: p.createdAt, werte: row };
+      }) };
+    var name = "Finanzen-Neu-" + iso(today()) + "-" + String(new Date().getHours()).padStart(2, "0") + String(new Date().getMinutes()).padStart(2, "0") + ".json";
+    var blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+    function done() { after(); var now = new Date().toISOString(); setPending(getPending().map(function (p) { p.exportedAt = p.exportedAt || now; return p; })); load(); render(); }
+    var file = null; try { file = new File([blob], name, { type: "application/json" }); } catch (e) { }
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: name }).then(function () { done(); toast("✓ Gesichert. Ordner: iCloud Drive → Finanzen"); }).catch(function () { });
+      return;
+    }
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    done(); toast("✓ Datei erstellt. Bitte in iCloud Drive → Finanzen ablegen.");
+  }
+
+  /* ---------------- boot ---------------- */
+  load(); bind();
+  setFilter(filter); setTab("home");
+  belegIndex().then(render);
+  if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js").catch(function () { });
+})();

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Finanzen</title>
+<meta name="theme-color" content="#f5ece1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Finanzen">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css?v=82620c2389">
+</head>
+<body>
+<header class="top">
+  <div class="top-row">
+    <div class="brand"><div class="brand-mark">Fr.</div><div><h1>Finanzen</h1><small id="sub">&nbsp;</small></div></div>
+    <div style="display:flex;gap:8px"><button class="icon-btn add" data-act="add" aria-label="Eintrag hinzufügen"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="icon-btn" data-act="sheet" aria-label="Daten laden"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3"/></svg></button></div>
+  </div>
+  <div class="seg" role="group" aria-label="Bereich">
+    <span class="pill"></span>
+    <button data-filter="privat" aria-pressed="false">Privat</button>
+    <button data-filter="firma" aria-pressed="false">Firma bomela</button>
+    <button data-filter="alle" aria-pressed="false">Alle</button>
+  </div>
+</header>
+<main>
+  <div class="view" id="v-home"></div>
+  <div class="view" id="v-rech"></div>
+  <div class="view" id="v-abos"></div>
+  <div class="view" id="v-ein"></div>
+  <div class="view" id="v-tax"></div>
+  <div class="view" id="v-firma"></div>
+</main>
+<nav class="tabbar" aria-label="Register">
+  <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>Übersicht</button>
+  <button data-tab="rech"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span class="badge" id="badge" style="display:none"></span>Rechnungen</button>
+  <button data-tab="abos"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg>Abos</button>
+  <button data-tab="ein"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6 4 4 7-7"/><path d="M15 8h6v6"/></svg>Einnahmen</button>
+  <button data-tab="tax"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Steuern</button>
+  <button data-tab="firma"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/></svg>Firma</button>
+</nav>
+<div class="sheet-bg" id="sheet-bg" data-act="close"></div>
+<section class="sheet" id="sheet" aria-label="Daten">
+  <div class="grab"></div>
+  <h3>Deine Daten</h3>
+  <p>Wähle <b>Finanzen.xlsx</b> aus iCloud Drive → Finanzen. Die Daten bleiben nur auf diesem Gerät, nichts wird ins Internet geschickt. Nach jedem Update einfach neu laden.</p>
+  <button class="btn primary" data-act="pick"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3"/></svg>Finanzen.xlsx laden</button>
+  <button class="btn ghost" data-act="export">Eigene Einträge sichern</button>
+  <button class="btn ghost" data-act="demo">Beispieldaten anzeigen</button>
+  <button class="btn ghost" data-act="close">Schliessen</button>
+  <div class="status-line" id="sheet-status"></div>
+  <input type="file" id="file" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
+</section>
+<section class="sheet" id="addsheet" aria-label="Eintrag hinzufügen">
+  <div class="grab"></div>
+  <h3>Neuer Eintrag</h3>
+  <p>Wird zuerst nur auf diesem Gerät gespeichert. Mit «Sichern» kommt er beim nächsten Update in Finanzen.xlsx.</p>
+  <div class="filters"><button type="button" data-addtype="rechnung">Rechnung</button><button type="button" data-addtype="abo">Abo / Fixkosten</button><button type="button" data-addtype="einnahme">Einnahme</button></div>
+  <form id="addform" autocomplete="off">
+    <label class="fld"><span>Bereich</span><select id="add-bereich"><option value="privat">Privat</option><option value="firma">Firma bomela</option></select></label>
+    <div id="add-fields"></div>
+    <label class="fld filepick"><span>Beleg (optional)</span><input type="file" id="add-file" accept="image/*,application/pdf" hidden><b id="add-file-name">Foto oder PDF wählen</b></label>
+    <p class="mini">Bitte keine IBAN, Kontonummern oder Passwörter eingeben.</p>
+    <button class="btn primary" type="submit">Speichern</button>
+    <button class="btn ghost" type="button" data-act="close">Abbrechen</button>
+  </form>
+</section>
+<input type="file" id="attach-file" accept="image/*,application/pdf" hidden>
+<div class="viewer" id="viewer" role="dialog" aria-label="Beleg">
+  <div class="vbar"><button class="vbtn" data-act="vclose">Schliessen</button><span id="viewer-name"></span><a class="vbtn" id="viewer-open" target="_blank" rel="noopener">Öffnen</a></div>
+  <div class="vbody" id="viewer-body"></div>
+  <div class="vfoot"><button class="vbtn ghost" id="viewer-del" data-act="vdel">Beleg aus der App entfernen</button></div>
+</div>
+<div class="toast" id="toast"></div>
+<div class="tip" id="tip"></div>
+<script src="xlsx.mini.min.js"></script>
+<script src="app.js?v=82620c2389"></script>
+</body>
+</html>
