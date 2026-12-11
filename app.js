@@ -778,6 +778,7 @@
   function icsEsc(t) { return String(t).replace(/[\\;,]/g, function (c) { return "\\" + c; }).replace(/\n/g, "\\n"); }
   function hashStr(t) { var h = 5381; for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
   function exportCalendar() {
+    if (RAW.meta.demo) { toast("Erst deine Finanzen.xlsx laden. Beispiel-Termine kommen nicht in den Kalender."); return; }
     var t = today(), ev = [], now = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+/, "");
     function add(d, title, desc, alarmDays) {
       if (!d || d < t) return;
