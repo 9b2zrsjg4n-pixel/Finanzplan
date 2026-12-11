@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="app.css?v=854f584b5c">
+<link rel="stylesheet" href="app.css?v=8a7bbb5295">
 </head>
 <body>
 <header class="top">
   <div class="top-row">
-    <div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" width="60%" height="60%" aria-hidden="true"><rect x="4" y="13" width="4" height="7" rx="1.3" fill="#f8ecdc"/><rect x="10" y="9" width="4" height="11" rx="1.3" fill="#f8ecdc"/><rect x="16" y="4" width="4" height="16" rx="1.3" fill="#d6b06e"/></svg></div><div><h1>Finanzen</h1><small id="sub">&nbsp;</small></div></div>
+    <div class="brand"><div class="brand-mark"><svg viewBox="0 0 24 24" width="62%" height="62%" aria-hidden="true"><g transform="rotate(12 11 10)"><rect x="2.5" y="5" width="15" height="9" rx="1.6" fill="#f8ecdc"/><rect x="4" y="6.5" width="12" height="6" rx="1" fill="none" stroke="#8e2a42" stroke-width=".9"/><circle cx="10" cy="9.5" r="1.7" fill="none" stroke="#8e2a42" stroke-width=".9"/></g><ellipse cx="17" cy="19.5" rx="4.6" ry="1.7" fill="#d6b06e" stroke="#6d1a2e" stroke-width=".6"/><ellipse cx="17" cy="17.6" rx="4.6" ry="1.7" fill="#d6b06e" stroke="#6d1a2e" stroke-width=".6"/><ellipse cx="17" cy="15.7" rx="4.6" ry="1.7" fill="#ebc882" stroke="#6d1a2e" stroke-width=".6"/></svg></div><div><h1>Finanzen</h1><small id="sub">&nbsp;</small></div></div>
     <div style="display:flex;gap:8px"><button class="icon-btn add" data-act="add" aria-label="Eintrag hinzufügen"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="icon-btn" data-act="sheet" aria-label="Daten laden"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M12 18v-6M9 15l3 3 3-3"/></svg></button></div>
   </div>
@@ -37,6 +37,7 @@
   <div class="view" id="v-tax"></div>
   <div class="view" id="v-firma"></div>
   <div class="view" id="v-kk"></div>
+  <div class="view" id="v-check"></div>
 </main>
 <nav class="tabbar" aria-label="Register">
   <button data-tab="home"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>Übersicht</button>
@@ -90,7 +91,7 @@
 </section>
 <div class="lock" id="lock" role="dialog" aria-label="Code-Sperre">
   <div class="lock-in">
-    <div class="brand-mark big"><svg viewBox="0 0 24 24" width="60%" height="60%" aria-hidden="true"><rect x="4" y="13" width="4" height="7" rx="1.3" fill="#f8ecdc"/><rect x="10" y="9" width="4" height="11" rx="1.3" fill="#f8ecdc"/><rect x="16" y="4" width="4" height="16" rx="1.3" fill="#d6b06e"/></svg></div>
+    <div class="brand-mark big"><svg viewBox="0 0 24 24" width="62%" height="62%" aria-hidden="true"><g transform="rotate(12 11 10)"><rect x="2.5" y="5" width="15" height="9" rx="1.6" fill="#f8ecdc"/><rect x="4" y="6.5" width="12" height="6" rx="1" fill="none" stroke="#8e2a42" stroke-width=".9"/><circle cx="10" cy="9.5" r="1.7" fill="none" stroke="#8e2a42" stroke-width=".9"/></g><ellipse cx="17" cy="19.5" rx="4.6" ry="1.7" fill="#d6b06e" stroke="#6d1a2e" stroke-width=".6"/><ellipse cx="17" cy="17.6" rx="4.6" ry="1.7" fill="#d6b06e" stroke="#6d1a2e" stroke-width=".6"/><ellipse cx="17" cy="15.7" rx="4.6" ry="1.7" fill="#ebc882" stroke="#6d1a2e" stroke-width=".6"/></svg></div>
     <div id="lock-t" class="lock-t">Code eingeben</div>
     <div id="lock-dots" class="dots"></div>
     <div class="pad">
@@ -106,6 +107,6 @@
 <div class="toast" id="toast"></div>
 <div class="tip" id="tip"></div>
 <script src="xlsx.mini.min.js"></script>
-<script src="app.js?v=854f584b5c"></script>
+<script src="app.js?v=8a7bbb5295"></script>
 </body>
 </html>

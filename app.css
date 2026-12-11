@@ -286,3 +286,15 @@ details.bd .mini{margin:8px 2px}
 .linkbtn{border:0;background:none;color:#f1e2c4;opacity:.8;margin-top:22px;font-size:13px;cursor:pointer;text-decoration:underline}
 .forgot{display:none;font-size:12.5px;line-height:1.45;margin-top:10px;background:rgba(0,0,0,.2);border-radius:14px;padding:12px}
 .forgot.on{display:block}
+
+/* Aufgaben */
+.todo-card{margin-bottom:14px;border:1.5px solid var(--wine-soft)}
+.tasks{list-style:none;margin:0;padding:0}
+.tasks li{display:grid;grid-template-columns:28px 24px 1fr;gap:8px;align-items:center;padding:9px 0;border-top:1px solid var(--sand);transition:opacity .3s,transform .3s}
+.tasks li:first-child{border-top:0}
+.tasks li.gone{opacity:0;transform:translateX(30px)}
+.tasks li.bad .tt{color:var(--bad);font-weight:650}
+.tick{width:24px;height:24px;border-radius:50%;border:2px solid var(--sand-2);background:#fff;cursor:pointer;padding:0}
+.tick:active{background:var(--good);border-color:var(--good)}
+.ti{text-align:center}
+.tt{border:0;background:none;text-align:left;font-size:14px;line-height:1.35;color:var(--ink);padding:0;cursor:pointer}
