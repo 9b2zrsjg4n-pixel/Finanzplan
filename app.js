@@ -389,6 +389,7 @@
       (filter !== "firma" ? '<button class="tile" data-go="kk"><div class="t">Krankenk.</div><div class="v num">' + S.by["noch schicken"].n + '</div><div class="s">einschicken</div></button>' +
         '<button class="tile" data-go="ziele"><div class="t">Sparziele</div><div class="v num">' + (zp == null ? "–" : zp + "%") + '</div><div class="s">erreicht</div></button>'
         : '<button class="tile" data-go="abos"><div class="t">Abos</div><div class="v num">' + D.abos.filter(inF).length + '</div><div class="s">Firma</div></button><button class="tile" data-go="firma"><div class="t">bomela</div><div class="v num">›</div><div class="s">Übersicht</div></button>') + "</div>";
+    h += geldCard();
     h += renderTasks();
     h += '<div class="grid two">';
     var dueSum = c.due.reduce(function (s3, x) { return s3 + (x.amt || 0); }, 0);
@@ -539,6 +540,7 @@
       (ac.n ? '<p class="note">Markiert zum Überdenken: CHF ' + chfShort(ac.year) + " pro Jahr Sparpotenzial. Kündigen machst du selbst.</p>" : '<p class="note">Tipp: Markiere Abos mit «🤔 kündigen?», dann siehst du dein Sparpotenzial.</p>');
     $("#v-ziele").innerHTML = renderZieleView();
     $("#v-mehr").innerHTML = renderMehr();
+    $("#v-geld").innerHTML = renderGeld();
     $("#v-kk").innerHTML = regShell("kk", "Krankenkasse", "noch einschicken", String(kkSum().by["noch schicken"].n), [["alle", "Alle"], ["noch schicken", "Noch schicken"], ["eingeschickt", "Eingeschickt"], ["zurück", "Zurück"]]).replace('<label class="search">', renderKKView() + '<label class="search">') +
       '<button class="btn primary" data-act="addkk" style="margin-top:12px">＋ Arztrechnung erfassen</button><p class="note">Status hier ändern. Mit «Sichern» kommt er beim Update in Finanzen.xlsx.</p>';
     var back = '<button class="back" data-go="mehr">‹ Mehr</button>';
@@ -569,7 +571,7 @@
   function setTab(t) {
     tab = t;
     $$(".view").forEach(function (v) { v.classList.toggle("on", v.id === "v-" + t); });
-    var tb = { ein: "mehr", tax: "mehr", firma: "mehr", check: "mehr" }[t] || t;
+    var tb = { geld: "home", ein: "mehr", tax: "mehr", firma: "mehr", check: "mehr" }[t] || t;
     $$(".tabbar button").forEach(function (b) { b.setAttribute("aria-current", b.dataset.tab === tb ? "page" : "false"); });
     window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
   }
@@ -644,6 +646,7 @@
       else if (t.dataset.act === "ungek") { var y3 = scrollY; setChange(t.dataset.key, "status", "läuft", t.dataset.name); load(); render(); setTab("abos"); scrollTo(0, y3); toast("Wieder als laufend markiert."); }
       else if (t.dataset.act === "editsave") saveEdit();
       else if (t.dataset.act === "cat") { var cl = calc().cats[+t.dataset.i]; if (cl) { catOpen = catOpen === cl.k ? null : cl.k; var b5 = $("#cat-box"); if (b5) b5.innerHTML = donut(calc()); } }
+      else if (t.dataset.act === "geldsel") { geldSel = geldSel === +t.dataset.i ? null : +t.dataset.i; $("#v-geld").innerHTML = renderGeld(); }
       else if (t.dataset.act === "tasksall") { tasksAll = !tasksAll; var y6 = scrollY; render(); scrollTo(0, y6); }
       else if (t.dataset.act === "dueall") { dueAll = !dueAll; var y4 = scrollY; render(); scrollTo(0, y4); }
       else if (t.dataset.act === "pendlist") openPendList();
@@ -924,6 +927,7 @@
     var c = calc(), ok = c.tax.filter(function (x) { return x === "ok"; }).length, mc = missing().length;
     var item = function (go, ic, t, sub) { return '<button class="menu-i" data-go="' + go + '"><span class="mi">' + ic + '</span><span><b>' + t + "</b><small>" + sub + '</small></span><span class="chev">›</span></button>'; };
     return '<div class="reg-head"><h2>Mehr</h2></div><div class="menu">' +
+      item("geld", "⚖︎", "Geht\u2019s auf?", "Reicht das Geld in den nächsten 6 Monaten?") +
       item("ein", "📈", "Einnahmen", "Lohn, Amazon KDP und mehr") +
       item("tax", "🧾", "Steuern 2026", ok + " von " + c.tax.length + " Unterlagen vorhanden") +
       item("firma", "💼", "Firma bomela", "Einnahmen, Ausgaben, Ergebnis") +
@@ -1284,6 +1288,82 @@
       'Beim Sichern entsteht eine kleine Datei «Finanzen-Neu-….json». Leg sie in <b>iCloud Drive → Finanzen</b> ab. Beim nächsten Update übertrage ich sie in Finanzen.xlsx (nichts wird überschrieben) und lösche danach nur diese kleine Datei.</div>' +
       (rows.length ? '<button class="btn primary" data-act="export">Jetzt sichern</button>' : "") + '<button class="btn ghost" data-act="close">Schliessen</button>';
     sheetOpen("#fixsheet");
+  }
+
+  /* ---------------- Geht's auf? ---------------- */
+  var geldSel = null;
+  function geld() {
+    var P = plan(), B = budget(), t = today(), N = 6, start = new Date(t.getFullYear(), t.getMonth(), 1);
+    function idx(d) { return (d.getFullYear() - start.getFullYear()) * 12 + d.getMonth() - start.getMonth(); }
+    var M = [], kum = 0;
+    for (var i = 0; i < N; i++) M.push({ d: P.months[i].d, ein: 0, einIt: [], aus: P.months[i].sum, ausIt: P.months[i].items, pots: B.potSum });
+    D.einnahmen.filter(inF).forEach(function (e) {
+      var f = factor(e.rhythmus), b = e.betrag; if (b == null || f == null) return;
+      if (f === 12 || f === 52) { var per = f === 12 ? b : b * 52 / 12; M.forEach(function (m) { m.ein += per; m.einIt.push({ n: e.name, v: per, k: e.rhythmus }); }); return; }
+      var d = fromIso(e.datum); if (!d) return;
+      if (f === 0) { var x = idx(d); if (x >= 0 && x < N) { M[x].ein += b; M[x].einIt.push({ n: e.name, v: b, k: "einmalig" }); } return; }
+      var step = 12 / f; for (var j = -24; j < 24; j++) { var y = idx(d) + j * step; if (y >= 0 && y < N) { M[y].ein += b; M[y].einIt.push({ n: e.name, v: b, k: e.rhythmus }); } }
+    });
+    M.forEach(function (m) {
+      m.saldo = m.ein - m.aus - m.pots; kum += m.saldo; m.kum = kum;
+      m.st = m.saldo >= 0 ? (m.ein && m.saldo < m.ein * 0.05 ? "knapp" : "ok") : (m.kum >= 0 ? "knapp" : "fehlt");
+    });
+    return { M: M, B: B, bad: M.filter(function (m) { return m.st === "fehlt"; }), tight: M.filter(function (m) { return m.st === "knapp"; }), noInc: !M.some(function (m) { return m.ein > 0; }) };
+  }
+  function monName(d) { return d.toLocaleDateString("de-CH", { month: "long", year: "numeric" }); }
+  function geldTips(G) {
+    var T = [], t = today(), first = G.bad[0] || G.tight[0];
+    if (G.noInc) T.push({ ic: "📈", t: "Einnahmen eintragen", d: "Ich finde keine regelmässigen Einnahmen. Trage deinen Lohn oder das Taggeld unter «Einnahmen» mit Rhythmus «monatlich» ein, sonst kann die Rechnung nicht stimmen.", go: "ein" });
+    if (first) {
+      var big = first.ausIt.filter(function (x) { return !/monatlich|wöchentlich/.test(x.k); }).slice(0, 3);
+      big.forEach(function (x) {
+        var mo = idx2(first.d); if (mo >= 2) T.push({ ic: "🐷", t: "Für " + x.n + " vorsparen", d: "CHF " + chfShort(x.v) + " sind im " + MON[first.d.getMonth()] + " fällig. Legst du ab jetzt CHF " + chfShort(x.v / mo) + " pro Monat zur Seite, ist das Geld dann da." });
+        else if (/Rechnung/.test(x.k) && x.v >= 200) T.push({ ic: "📞", t: "Ratenzahlung oder Aufschub für " + x.n, d: "Bei grösseren Rechnungen (CHF " + chfShort(x.v) + ") kannst du beim Absender fragen, ob du in Raten oder später zahlen darfst. Lieber vorher fragen als eine Mahnung bekommen." });
+      });
+    }
+    var ac = aboCheck();
+    if (ac.n) T.push({ ic: "✂︎", t: ac.n + " Abos sind als «kündigen?» markiert", d: "Wenn du sie kündigst, sparst du etwa CHF " + chfShort(ac.year / 12) + " pro Monat (CHF " + chfShort(ac.year) + " im Jahr).", go: "abos" });
+    else {
+      var fz = D.abos.filter(inF).filter(aktiv).filter(function (a) { return factor(a.rhythmus) === 12 && a.betrag != null && /freizeit|abo|streaming|unterhalt|app|software/i.test(a.kategorie || ""); }).sort(function (a, b) { return b.betrag - a.betrag; }).slice(0, 3);
+      if (fz.length) T.push({ ic: "🤔", t: "Abos überprüfen", d: "Brauchst du alle? Zum Beispiel " + fz.map(function (a) { return a.name + " (CHF " + chfShort(a.betrag) + ")"; }).join(", ") + ". Markiere sie unter Abos mit «🤔 kündigen?», dann siehst du, wie viel du sparen könntest.", go: "abos" });
+    }
+    if (G.B.potSum > 0 && (G.bad.length || G.tight.length)) T.push({ ic: "🧺", t: "Budget-Töpfe etwas kleiner", d: "Deine Töpfe sind CHF " + chfShort(G.B.potSum) + " pro Monat. 10 % weniger bringen CHF " + chfShort(G.B.potSum * 0.1) + " pro Monat." });
+    var kk = (D.kk || []).filter(function (k) { return k.status === "noch schicken"; });
+    if (kk.length && filter !== "firma") T.push({ ic: "🩺", t: kk.length + " Arztrechnungen einschicken", d: "Zusammen CHF " + chfShort(kk.reduce(function (s, k) { return s + (k.betrag || 0); }, 0)) + ". Je nach Franchise bekommst du einen Teil von der Krankenkasse zurück.", go: "kk" });
+    var Z = (D.ziele || []).filter(function (z) { return (zielCalc(z).pm || 0) > 0; });
+    if (Z.length && G.bad.length && filter !== "firma") T.push({ ic: "⏸", t: "Sparziele kurz pausieren", d: "Für deine Sparziele bräuchtest du etwa CHF " + chfShort(Z.reduce(function (s, z) { return s + zielCalc(z).pm; }, 0)) + " pro Monat. In einem knappen Monat ist es okay, einmal weniger zu sparen.", go: "ziele" });
+    return T;
+  }
+  function idx2(d) { var t = today(); return (d.getFullYear() - t.getFullYear()) * 12 + d.getMonth() - t.getMonth(); }
+  function geldCard() {
+    var G = geld(), first = G.bad[0] || G.tight[0];
+    var cls = G.noInc || G.bad.length ? "bad" : G.tight.length ? "warn" : "ok";
+    var title = G.noInc ? "Einnahmen fehlen" : G.bad.length ? "Im " + monName(G.bad[0].d) + " fehlen CHF " + chfShort(-G.bad[0].saldo) : G.tight.length ? "Im " + monName(G.tight[0].d) + " wird es knapp" : "Die nächsten 6 Monate gehen auf";
+    var sub = G.noInc ? "Ohne Einnahmen kann ich nicht rechnen. Antippen für Details." : G.bad.length ? (G.bad.length > 1 ? G.bad.length + " Monate gehen nicht auf. " : "") + (G.bad[0].kum > G.bad[0].saldo ? "Mit dem Überschuss der Monate davor fehlen noch CHF " + chfShort(-G.bad[0].kum) + ". " : "") + "Antippen für Tipps." : G.tight.length ? "Geht nur mit dem Geld, das du vorher übrig hast. Antippen für Tipps." : "Einnahmen decken Zahlungen und Budget. Antippen für die Monate.";
+    return '<button class="geldcard ' + cls + '" data-go="geld"><span class="gi">' + (cls === "ok" ? "✓" : "!") + '</span><span class="gt"><small>Geht’s auf?</small><b>' + esc(title) + "</b><span>" + sub + '</span></span><span class="mini6">' + G.M.map(function (m) { return '<i class="' + m.st + '" title="' + MON[m.d.getMonth()] + '"></i>'; }).join("") + '</span><span class="chev">›</span></button>';
+  }
+  function renderGeld() {
+    var G = geld(), max = Math.max.apply(null, G.M.map(function (m) { return Math.max(m.ein, m.aus + m.pots); }).concat([1]));
+    var h = '<button class="back" data-go="home">‹ Übersicht</button><div class="reg-head"><h2>Geht’s auf?</h2><div class="tot">nächste 6 Monate<b class="num' + (G.bad.length ? " neg" : "") + '">' + (G.bad.length ? G.bad.length + " ⚠︎" : "✓") + "</b></div></div>";
+    h += '<p class="note" style="text-align:left;margin:0 2px 12px">Pro Monat: Einnahmen minus alle Zahlungen (Abos, Rechnungen, Jahresprämien) minus deine Budget-Töpfe. Monat antippen für Details.</p>';
+    h += '<div class="months">' + G.M.map(function (m, i) {
+      var open = geldSel === i, out = m.aus + m.pots;
+      var lab = m.st === "ok" ? "✓ geht auf" : m.st === "knapp" ? (m.saldo < 0 ? "knapp, nur mit Reserve" : "knapp") : "fehlt";
+      return '<div class="mo ' + m.st + (open ? " open" : "") + '"><button class="moh" data-act="geldsel" data-i="' + i + '" aria-expanded="' + open + '"><span class="mn"><b>' + MON[m.d.getMonth()] + "</b><small>" + m.d.getFullYear() + "</small></span>" +
+        '<span class="bars"><span class="br in' + (m.ein / max < 0.3 ? " lo" : "") + '" style="--w:' + (m.ein / max * 100) + '%"><i style="width:' + (m.ein / max * 100) + '%"></i><em>+ ' + chfShort(m.ein) + '</em></span><span class="br out' + (out / max < 0.3 ? " lo" : "") + '" style="--w:' + (out / max * 100) + '%"><i style="width:' + (out / max * 100) + '%"></i><em>− ' + chfShort(out) + "</em></span></span>" +
+        '<span class="sal"><b class="num">' + (m.saldo >= 0 ? "+" : "−") + " " + chfShort(Math.abs(m.saldo)) + "</b><small>" + lab + "</small></span></button>" +
+        (open ? '<div class="mod">' +
+          '<div class="modh">Einnahmen <b class="num">CHF ' + chfShort(m.ein) + "</b></div>" + (m.einIt.length ? '<ul class="plist">' + m.einIt.map(function (x) { return "<li><span>" + esc(x.n) + "<small>" + esc(x.k || "") + '</small></span><span class="num">' + chf(x.v) + "</span></li>"; }).join("") + "</ul>" : '<div class="empty">Keine Einnahmen erfasst.</div>') +
+          '<div class="modh">Zahlungen <b class="num">CHF ' + chfShort(m.aus) + "</b></div>" + (m.ausIt.length ? '<ul class="plist">' + m.ausIt.map(function (x) { return '<li class="' + (x.over ? "over" : "") + '"><span>' + esc(x.n) + "<small>" + esc(x.k) + '</small></span><span class="num">' + chf(x.v) + "</span></li>"; }).join("") + "</ul>" : "") +
+          '<div class="modh">Budget-Töpfe <b class="num">CHF ' + chfShort(m.pots) + "</b></div>" +
+          '<div class="modh tot">Bleibt ' + (m.saldo < 0 ? "<span class=neg>es fehlen</span>" : "übrig") + ' <b class="num">CHF ' + chfShort(Math.abs(m.saldo)) + "</b></div>" +
+          (i > 0 ? '<div class="mini">Zusammengezählt seit ' + MON[G.M[0].d.getMonth()] + ": " + (m.kum >= 0 ? "+" : "−") + " CHF " + chfShort(Math.abs(m.kum)) + "</div>" : "") + "</div>" : "") + "</div>";
+    }).join("") + "</div>";
+    var T = geldTips(G);
+    h += '<section class="card" style="margin-top:14px"><h2>' + (G.bad.length || G.tight.length || G.noInc ? "So könntest du es lösen" : "Tipps, damit es so bleibt") + "</h2>" +
+      (T.length ? '<ul class="tips">' + T.map(function (x) { return "<li" + (x.go ? ' data-go="' + x.go + '" role="button" tabindex="0"' : "") + '><span class="ti">' + x.ic + "</span><span><b>" + esc(x.t) + "</b><small>" + esc(x.d) + "</small></span>" + (x.go ? '<span class="chev">›</span>' : "") + "</li>"; }).join("") + "</ul>" : '<div class="empty">Alles im grünen Bereich. 🎉</div>') + "</section>";
+    h += '<p class="note">Gerechnet mit den Daten aus Finanzen.xlsx. Kontostand und Erspartes kenne ich nicht, darum zählt nur, was pro Monat rein- und rausgeht. Keine Finanzberatung.</p>';
+    return h;
   }
 
   /* ---------------- boot ---------------- */
