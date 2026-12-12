@@ -362,3 +362,52 @@ details.bd .mini{margin:8px 2px}
 .catx small{display:block;font-size:10.5px;color:var(--ink-3);font-weight:500}
 .catx .num{text-align:right;white-space:nowrap;font-family:var(--serif)}
 .chip.cat{background:var(--cream);border:1px solid var(--sand-2);box-shadow:inset 3px 0 0 var(--c)}
+
+/* ---------- Geht's auf? (12.12.) ---------- */
+.geldcard{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;width:100%;text-align:left;border:0;border-radius:20px;padding:14px 14px 14px 16px;margin-bottom:14px;cursor:pointer;box-shadow:var(--shadow);background:linear-gradient(150deg,var(--good-soft),var(--cream));color:var(--ink)}
+.geldcard.warn{background:linear-gradient(150deg,var(--warn-soft),var(--cream))}
+.geldcard.bad{background:linear-gradient(150deg,var(--bad-soft),var(--cream))}
+.geldcard .gi{width:38px;height:38px;border-radius:13px;display:grid;place-items:center;font-weight:800;font-size:18px;color:#fff;background:var(--good)}
+.geldcard.warn .gi{background:var(--warn)}
+.geldcard.bad .gi{background:var(--bad)}
+.geldcard .gt{min-width:0}
+.geldcard small{display:block;font-size:10.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3)}
+.geldcard b{display:block;font-family:var(--serif);font-size:17px;line-height:1.25;margin-top:1px}
+.geldcard.bad b{color:var(--bad)}
+.geldcard .gt>span{display:block;font-size:12px;color:var(--ink-2);margin-top:3px;line-height:1.35}
+.geldcard .chev,.tips .chev{color:var(--ink-3);font-size:20px}
+.mini6{display:flex;gap:3px}
+.mini6 i{width:7px;height:22px;border-radius:3px;background:var(--good)}
+.mini6 i.knapp{background:var(--warn)}
+.mini6 i.fehlt{background:var(--bad)}
+.tot b.neg,.neg{color:var(--bad)}
+.months{display:grid;gap:9px}
+.mo{background:var(--cream);border-radius:18px;box-shadow:var(--shadow);overflow:hidden;border-left:4px solid var(--good)}
+.mo.knapp{border-left-color:var(--warn)}
+.mo.fehlt{border-left-color:var(--bad);background:linear-gradient(160deg,#fff3f1,var(--cream))}
+.moh{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:center;width:100%;border:0;background:none;padding:12px 14px;text-align:left;cursor:pointer;color:var(--ink)}
+.mn b{display:block;font-family:var(--serif);font-size:19px;line-height:1}
+.mn small{font-size:10.5px;color:var(--ink-3)}
+.bars{display:grid;gap:5px;min-width:0}
+.br{position:relative;height:16px;border-radius:6px;background:var(--sand);overflow:hidden}
+.br i{position:absolute;inset:0 auto 0 0;border-radius:6px}
+.br.in i{background:linear-gradient(90deg,#7fbf9e,var(--good))}
+.br.out i{background:linear-gradient(90deg,var(--s5),var(--s1))}
+.br em{position:relative;font-style:normal;font-size:10.5px;font-weight:700;color:#fff;padding-left:7px;line-height:16px;text-shadow:0 1px 2px rgba(0,0,0,.25);white-space:nowrap}
+.sal{text-align:right;white-space:nowrap}
+.sal b{display:block;font-family:var(--serif);font-size:17px;color:var(--good)}
+.mo.knapp .sal b{color:var(--warn)}
+.mo.fehlt .sal b{color:var(--bad)}
+.sal small{font-size:10.5px;color:var(--ink-3)}
+.mod{padding:2px 16px 14px;border-top:1px solid var(--sand)}
+.modh{display:flex;justify-content:space-between;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);margin:12px 0 4px}
+.modh.tot{font-size:13px;color:var(--ink);border-top:1.5px solid var(--sand-2);padding-top:10px}
+.mod .plist{max-height:none}
+.tips{list-style:none;margin:0;padding:0}
+.tips li{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;padding:11px 0;border-top:1px solid var(--sand)}
+.tips li:first-child{border-top:0}
+.tips li[data-go]{cursor:pointer}
+.tips .ti{width:34px;height:34px;border-radius:11px;background:var(--beige);display:grid;place-items:center;font-size:16px}
+.tips b{display:block;font-size:14px}
+.tips small{display:block;font-size:12.5px;color:var(--ink-2);line-height:1.4;margin-top:2px}
+.br.lo em{color:var(--ink-2);text-shadow:none;padding-left:calc(var(--w,0%) + 7px)}
