@@ -647,6 +647,9 @@
       else if (t.dataset.act === "editsave") saveEdit();
       else if (t.dataset.act === "cat") { var cl = calc().cats[+t.dataset.i]; if (cl) { catOpen = catOpen === cl.k ? null : cl.k; var b5 = $("#cat-box"); if (b5) b5.innerHTML = donut(calc()); } }
       else if (t.dataset.act === "geldsel") { geldSel = geldSel === +t.dataset.i ? null : +t.dataset.i; $("#v-geld").innerHTML = renderGeld(); }
+      else if (t.dataset.act === "konto") openKonto();
+      else if (t.dataset.act === "kontosave") { var kv = parseAmount($("#konto-in").value); if (kv == null) { toast("Bitte Betrag eingeben."); return; } setKonto(kv); sheetClose(); render(); toast("✓ Kontostand gespeichert (nur auf diesem Gerät)."); }
+      else if (t.dataset.act === "kontodel") { setKonto(null); sheetClose(); render(); toast("Kontostand entfernt."); }
       else if (t.dataset.act === "tasksall") { tasksAll = !tasksAll; var y6 = scrollY; render(); scrollTo(0, y6); }
       else if (t.dataset.act === "dueall") { dueAll = !dueAll; var y4 = scrollY; render(); scrollTo(0, y4); }
       else if (t.dataset.act === "pendlist") openPendList();
@@ -1009,7 +1012,7 @@
     }, 120);
   }
   function resetAll() {
-    ["fp-data-v1", "fp-pending-v1", CHG, LOCK, DONE].forEach(function (k) { localStorage.removeItem(k); });
+    ["fp-data-v1", "fp-pending-v1", CHG, LOCK, DONE, "fp-konto-v1"].forEach(function (k) { localStorage.removeItem(k); });
     try { indexedDB.deleteDatabase("finanzen-belege"); } catch (e) { }
     location.reload();
   }
@@ -1304,11 +1307,29 @@
       if (f === 0) { var x = idx(d); if (x >= 0 && x < N) { M[x].ein += b; M[x].einIt.push({ n: e.name, v: b, k: "einmalig" }); } return; }
       var step = 12 / f; for (var j = -24; j < 24; j++) { var y = idx(d) + j * step; if (y >= 0 && y < N) { M[y].ein += b; M[y].einIt.push({ n: e.name, v: b, k: e.rhythmus }); } }
     });
+    var K = getKonto();
+    if (K) {
+      kum = K.betrag; var m0 = M[0]; m0.rest = true; m0.ein = 0; m0.einIt = []; m0.pots = 0;
+      m0.ausIt = m0.ausIt.filter(function (x) { return /^Rechnung/.test(x.k); }); m0.aus = m0.ausIt.reduce(function (s5, x) { return s5 + x.v; }, 0);
+    }
     M.forEach(function (m) {
       m.saldo = m.ein - m.aus - m.pots; kum += m.saldo; m.kum = kum;
-      m.st = m.saldo >= 0 ? (m.ein && m.saldo < m.ein * 0.05 ? "knapp" : "ok") : (m.kum >= 0 ? "knapp" : "fehlt");
+      if (K) m.st = m.kum < 0 ? "fehlt" : (m.saldo < 0 || m.kum < (m.ein || 1000) * 0.1) ? "knapp" : "ok";
+      else m.st = m.saldo >= 0 ? (m.ein && m.saldo < m.ein * 0.05 ? "knapp" : "ok") : (m.kum >= 0 ? "knapp" : "fehlt");
     });
-    return { M: M, B: B, bad: M.filter(function (m) { return m.st === "fehlt"; }), tight: M.filter(function (m) { return m.st === "knapp"; }), noInc: !M.some(function (m) { return m.ein > 0; }) };
+    return { M: M, B: B, K: K, bad: M.filter(function (m) { return m.st === "fehlt"; }), tight: M.filter(function (m) { return m.st === "knapp"; }), noInc: !M.some(function (m) { return m.ein > 0; }) };
+  }
+  var KONTO = "fp-konto-v1";
+  function getKonto() { try { var k = JSON.parse(localStorage.getItem(KONTO) || "{}")[filter === "firma" ? "firma" : "privat"]; return k && k.betrag != null ? k : null; } catch (e) { return null; } }
+  function setKonto(v) { var all = {}; try { all = JSON.parse(localStorage.getItem(KONTO) || "{}"); } catch (e) { } var f = filter === "firma" ? "firma" : "privat"; if (v == null) delete all[f]; else all[f] = { betrag: v, datum: iso(today()) }; localStorage.setItem(KONTO, JSON.stringify(all)); }
+  function openKonto() {
+    var K = getKonto();
+    $("#fix-t").textContent = filter === "firma" ? "Kontostand bomela" : "Kontostand heute";
+    $("#fix-info").textContent = "";
+    $("#fix-body").innerHTML = '<p>Schau im E-Banking nach und trag den Betrag ein, der heute auf deinem Konto ist. Er bleibt <b>nur auf diesem Gerät</b>, kommt nicht in Finanzen.xlsx und wird nirgends hin geschickt.</p>' +
+      '<label class="fld"><span>Kontostand in CHF</span><input id="konto-in" inputmode="decimal" placeholder="0.00" value="' + (K ? esc(String(K.betrag)) : "") + '"></label>' +
+      '<button class="btn primary" data-act="kontosave">Speichern</button>' + (K ? '<button class="btn ghost" data-act="kontodel">Kontostand entfernen</button>' : "") + '<button class="btn ghost" data-act="close">Abbrechen</button>';
+    sheetOpen("#fixsheet");
   }
   function monName(d) { return d.toLocaleDateString("de-CH", { month: "long", year: "numeric" }); }
   function geldTips(G) {
@@ -1338,18 +1359,22 @@
   function geldCard() {
     var G = geld(), first = G.bad[0] || G.tight[0];
     var cls = G.noInc || G.bad.length ? "bad" : G.tight.length ? "warn" : "ok";
-    var title = G.noInc ? "Einnahmen fehlen" : G.bad.length ? "Im " + monName(G.bad[0].d) + " fehlen CHF " + chfShort(-G.bad[0].saldo) : G.tight.length ? "Im " + monName(G.tight[0].d) + " wird es knapp" : "Die nächsten 6 Monate gehen auf";
-    var sub = G.noInc ? "Ohne Einnahmen kann ich nicht rechnen. Antippen für Details." : G.bad.length ? (G.bad.length > 1 ? G.bad.length + " Monate gehen nicht auf. " : "") + (G.bad[0].kum > G.bad[0].saldo ? "Mit dem Überschuss der Monate davor fehlen noch CHF " + chfShort(-G.bad[0].kum) + ". " : "") + "Antippen für Tipps." : G.tight.length ? "Geht nur mit dem Geld, das du vorher übrig hast. Antippen für Tipps." : "Einnahmen decken Zahlungen und Budget. Antippen für die Monate.";
+    var title = G.noInc ? "Einnahmen fehlen" : G.bad.length ? "Im " + monName(G.bad[0].d) + " fehlen CHF " + chfShort(G.K ? -G.bad[0].kum : -G.bad[0].saldo) : G.tight.length ? "Im " + monName(G.tight[0].d) + " wird es knapp" : "Die nächsten 6 Monate gehen auf";
+    var sub = G.noInc ? "Ohne Einnahmen kann ich nicht rechnen. Antippen für Details." : G.bad.length ? (G.bad.length > 1 ? G.bad.length + " Monate gehen nicht auf. " : "") + (!G.K && G.bad[0].kum > G.bad[0].saldo ? "Mit dem Überschuss der Monate davor fehlen noch CHF " + chfShort(-G.bad[0].kum) + ". " : "") + "Antippen für Tipps." : G.tight.length ? "Geht nur mit dem Geld, das du vorher übrig hast. Antippen für Tipps." : "Einnahmen decken Zahlungen und Budget. Antippen für die Monate.";
     return '<button class="geldcard ' + cls + '" data-go="geld"><span class="gi">' + (cls === "ok" ? "✓" : "!") + '</span><span class="gt"><small>Geht’s auf?</small><b>' + esc(title) + "</b><span>" + sub + '</span></span><span class="mini6">' + G.M.map(function (m) { return '<i class="' + m.st + '" title="' + MON[m.d.getMonth()] + '"></i>'; }).join("") + '</span><span class="chev">›</span></button>';
   }
   function renderGeld() {
     var G = geld(), max = Math.max.apply(null, G.M.map(function (m) { return Math.max(m.ein, m.aus + m.pots); }).concat([1]));
     var h = '<button class="back" data-go="home">‹ Übersicht</button><div class="reg-head"><h2>Geht’s auf?</h2><div class="tot">nächste 6 Monate<b class="num' + (G.bad.length ? " neg" : "") + '">' + (G.bad.length ? G.bad.length + " ⚠︎" : "✓") + "</b></div></div>";
-    h += '<p class="note" style="text-align:left;margin:0 2px 12px">Pro Monat: Einnahmen minus alle Zahlungen (Abos, Rechnungen, Jahresprämien) minus deine Budget-Töpfe. Monat antippen für Details.</p>';
+    var K = G.K, kAge = K ? diffDays(today(), fromIso(K.datum)) : 0;
+    h += '<button class="konto' + (K ? "" : " empty") + '" data-act="konto"><span class="ki">🏦</span><span><small>' + (filter === "firma" ? "Kontostand bomela" : "Kontostand") + "</small>" +
+      (K ? '<b class="num">CHF ' + chfShort(K.betrag) + "</b><em" + (kAge > 14 ? ' class="old"' : "") + ">Stand " + dCH(fromIso(K.datum)) + (kAge > 14 ? " · bitte aktualisieren" : "") + "</em>"
+        : "<b>Kontostand eintragen</b><em>Dann rechne ich ab deinem echten Kontostand. Bleibt nur auf diesem Gerät.</em>") + '</span><span class="chev">✎</span></button>';
+    h += '<p class="note" style="text-align:left;margin:0 2px 12px">' + (K ? "Ab deinem Kontostand: zuerst die offenen Rechnungen bis Ende " + MON[G.M[0].d.getMonth()] + ", dann pro Monat Einnahmen minus Zahlungen und Budget-Töpfe. Rechts klein: so viel ist danach noch auf dem Konto." : "Pro Monat: Einnahmen minus alle Zahlungen (Abos, Rechnungen, Jahresprämien) minus deine Budget-Töpfe.") + " Monat antippen für Details.</p>";
     h += '<div class="months">' + G.M.map(function (m, i) {
       var open = geldSel === i, out = m.aus + m.pots;
-      var lab = m.st === "ok" ? "✓ geht auf" : m.st === "knapp" ? (m.saldo < 0 ? "knapp, nur mit Reserve" : "knapp") : "fehlt";
-      return '<div class="mo ' + m.st + (open ? " open" : "") + '"><button class="moh" data-act="geldsel" data-i="' + i + '" aria-expanded="' + open + '"><span class="mn"><b>' + MON[m.d.getMonth()] + "</b><small>" + m.d.getFullYear() + "</small></span>" +
+      var lab = G.K ? (m.kum >= 0 ? "Konto: " : "Konto: −") + chfShort(Math.abs(m.kum)) : m.st === "ok" ? "✓ geht auf" : m.st === "knapp" ? (m.saldo < 0 ? "knapp, nur mit Reserve" : "knapp") : "fehlt";
+      return '<div class="mo ' + m.st + (open ? " open" : "") + '"><button class="moh" data-act="geldsel" data-i="' + i + '" aria-expanded="' + open + '"><span class="mn"><b>' + MON[m.d.getMonth()] + "</b><small>" + (m.rest ? "Rest" : m.d.getFullYear()) + "</small></span>" +
         '<span class="bars"><span class="br in' + (m.ein / max < 0.3 ? " lo" : "") + '" style="--w:' + (m.ein / max * 100) + '%"><i style="width:' + (m.ein / max * 100) + '%"></i><em>+ ' + chfShort(m.ein) + '</em></span><span class="br out' + (out / max < 0.3 ? " lo" : "") + '" style="--w:' + (out / max * 100) + '%"><i style="width:' + (out / max * 100) + '%"></i><em>− ' + chfShort(out) + "</em></span></span>" +
         '<span class="sal"><b class="num">' + (m.saldo >= 0 ? "+" : "−") + " " + chfShort(Math.abs(m.saldo)) + "</b><small>" + lab + "</small></span></button>" +
         (open ? '<div class="mod">' +
@@ -1357,12 +1382,12 @@
           '<div class="modh">Zahlungen <b class="num">CHF ' + chfShort(m.aus) + "</b></div>" + (m.ausIt.length ? '<ul class="plist">' + m.ausIt.map(function (x) { return '<li class="' + (x.over ? "over" : "") + '"><span>' + esc(x.n) + "<small>" + esc(x.k) + '</small></span><span class="num">' + chf(x.v) + "</span></li>"; }).join("") + "</ul>" : "") +
           '<div class="modh">Budget-Töpfe <b class="num">CHF ' + chfShort(m.pots) + "</b></div>" +
           '<div class="modh tot">Bleibt ' + (m.saldo < 0 ? "<span class=neg>es fehlen</span>" : "übrig") + ' <b class="num">CHF ' + chfShort(Math.abs(m.saldo)) + "</b></div>" +
-          (i > 0 ? '<div class="mini">Zusammengezählt seit ' + MON[G.M[0].d.getMonth()] + ": " + (m.kum >= 0 ? "+" : "−") + " CHF " + chfShort(Math.abs(m.kum)) + "</div>" : "") + "</div>" : "") + "</div>";
+          (G.K ? '<div class="mini">Auf dem Konto danach: ' + (m.kum >= 0 ? "" : "−") + "CHF " + chfShort(Math.abs(m.kum)) + "</div>" : i > 0 ? '<div class="mini">Zusammengezählt seit ' + MON[G.M[0].d.getMonth()] + ": " + (m.kum >= 0 ? "+" : "−") + " CHF " + chfShort(Math.abs(m.kum)) + "</div>" : "") + "</div>" : "") + "</div>";
     }).join("") + "</div>";
     var T = geldTips(G);
     h += '<section class="card" style="margin-top:14px"><h2>' + (G.bad.length || G.tight.length || G.noInc ? "So könntest du es lösen" : "Tipps, damit es so bleibt") + "</h2>" +
       (T.length ? '<ul class="tips">' + T.map(function (x) { return "<li" + (x.go ? ' data-go="' + x.go + '" role="button" tabindex="0"' : "") + '><span class="ti">' + x.ic + "</span><span><b>" + esc(x.t) + "</b><small>" + esc(x.d) + "</small></span>" + (x.go ? '<span class="chev">›</span>' : "") + "</li>"; }).join("") + "</ul>" : '<div class="empty">Alles im grünen Bereich. 🎉</div>') + "</section>";
-    h += '<p class="note">Gerechnet mit den Daten aus Finanzen.xlsx. Kontostand und Erspartes kenne ich nicht, darum zählt nur, was pro Monat rein- und rausgeht. Keine Finanzberatung.</p>';
+    h += '<p class="note">' + (G.K ? "Gerechnet ab deinem Kontostand und mit den Daten aus Finanzen.xlsx. Erspartes auf anderen Konten ist nicht drin." : "Gerechnet mit den Daten aus Finanzen.xlsx. Ohne Kontostand zählt nur, was pro Monat rein- und rausgeht.") + " Keine Finanzberatung.</p>";
     return h;
   }
 
