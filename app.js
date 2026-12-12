@@ -266,7 +266,7 @@
       if (p.bereich === "firma" && /rechnung|abo|einnahme/.test(p.t)) D.firma.push(Object.assign({ art: p.t === "rechnung" ? "Rechnung" : p.t === "abo" ? "Abo" : "Einnahme", name: f.name, kategorie: f.kategorie, betrag: f.betrag, rhythmus: f.rhythmus, datum: f.datum, status: f.status || "", quelle: f.quelle }, tag));
     });
   }
-  var dueAll = false;
+  var dueAll = false, catOpen = null, tasksAll = false;
   var RAW, D, filter = localStorage.getItem(FILTER_KEY) || "privat", tab = "home";
   function load() {
     var stored = null;
@@ -329,9 +329,11 @@
     var inYear = 0;
     ein.forEach(function (e) { var f = factor(e.rhythmus); if (f && e.betrag != null) inYear += e.betrag * f; });
     var cats = {};
-    abos.forEach(function (a) { if (a.jahr == null || isNaN(a.jahr)) return; var k = a.kategorie || "Übrige"; cats[k] = (cats[k] || 0) + a.jahr; });
-    var catList = Object.keys(cats).map(function (k) { return { k: k, v: cats[k] }; }).sort(function (a, b) { return b.v - a.v; });
-    if (catList.length > 6) { var rest = catList.slice(5).reduce(function (s, c) { return s + c.v; }, 0); catList = catList.slice(0, 5).concat([{ k: "Übrige", v: rest, other: true }]); }
+    var catIt = {};
+    abos.forEach(function (a) { if (a.jahr == null || isNaN(a.jahr)) return; var k = a.kategorie || "Übrige"; cats[k] = (cats[k] || 0) + a.jahr; (catIt[k] = catIt[k] || []).push({ n: a.name, m: a.jahr / 12, rh: a.rhythmus, key: a._key, k: k }); });
+    var catList = Object.keys(cats).map(function (k) { return { k: k, v: cats[k], items: catIt[k] }; }).sort(function (a, b) { return b.v - a.v; });
+    if (catList.length > 6) { var rest = catList.slice(5).reduce(function (s, c) { return s + c.v; }, 0), ri = catList.slice(5).reduce(function (s, c) { return s.concat(c.items); }, []); catList = catList.slice(0, 5).concat([{ k: "Übrige", v: rest, other: true, items: ri }]); }
+    catList.forEach(function (c) { c.items.sort(function (a, b) { return b.m - a.m; }); });
     var st = D.steuern.map(function (s) { var n = norm(s.status); return /vorhanden|da|ok|erledigt/.test(n) && !/nicht/.test(n) ? "ok" : /fehlt|fehlend/.test(n) ? "miss" : "chk"; });
     return { year: year, month: year / 12, unknown: unknown, due: due, overdue: overdue, open: open, openSum: openSum, inYear: inYear, cats: catList, tax: st };
   }
@@ -389,12 +391,16 @@
         : '<button class="tile" data-go="abos"><div class="t">Abos</div><div class="v num">' + D.abos.filter(inF).length + '</div><div class="s">Firma</div></button><button class="tile" data-go="firma"><div class="t">bomela</div><div class="v num">›</div><div class="s">Übersicht</div></button>') + "</div>";
     h += renderTasks();
     h += '<div class="grid two">';
-    h += '<section class="card"><h2>Nächste 60 Tage <span class="hint">' + c.due.length + " Einträge</span></h2>";
+    var dueSum = c.due.reduce(function (s3, x) { return s3 + (x.amt || 0); }, 0);
+    h += '<section class="card"><h2>Nächste 60 Tage <span class="hint">' + c.due.length + " Einträge" + (dueSum ? " · CHF " + chfShort(dueSum) : "") + "</span></h2>";
     if (!c.due.length) h += '<div class="empty">Nichts fällig. Geniess es ✨</div>';
     else {
       h += '<ul class="due">';
+      var lastG = "", t0 = today();
       c.due.slice(0, dueAll ? 999 : 8).forEach(function (x) {
-        var d = x.date;
+        var d = x.date, dd = d ? diffDays(d, t0) : null;
+        var g = !d ? "Datum fehlt" : x.over ? "Überfällig" : dd <= 7 ? "Nächste 7 Tage" : dd <= 30 ? "In 8 bis 30 Tagen" : "In 31 bis 60 Tagen";
+        if (g !== lastG) { h += '<li class="grp' + (x.over ? " bad" : "") + '">' + g + "</li>"; lastG = g; }
         h += '<li class="' + (x.over ? "over" : "") + '" data-act="open" data-t="' + x.t + '" data-key="' + esc(x.key) + '" role="button" tabindex="0" title="Antippen zum Bearbeiten"><div class="cal">' + (d ? '<div class="d">' + d.getDate() + '</div><div class="m">' + MON[d.getMonth()] + "</div>" : '<div class="d">?</div><div class="m">prüfen</div>') + "</div>" +
           '<div><div class="ttl">' + esc(x.title) + '</div><div class="meta"><span class="when">' + (d ? (x.over ? "überfällig " + rel(d) : rel(d)) : "Datum fehlt") + "</span><span>" + esc(x.sub) + "</span>" + areaChip(x.bereich) + "</div></div>" +
           '<div class="amt num">' + (x.amt != null ? chf(x.amt) : (x.kind === "Kündigungsfrist" ? chip("Frist", "warn") : x.kind === "Abo endet" ? chip("endet", "good") : "")) + '<span class="go">›</span></div></li>';
@@ -407,8 +413,8 @@
     if (filter !== "firma") h += renderBudget().replace('<section class="card budget">', '<section class="card budget" style="margin:0">');
     h += "</div>";
     h += '<div class="grid two" style="margin-top:14px">';
+    h += '<section class="card"><h2>Fixkosten nach Kategorie <span class="hint">CHF ' + chfShort(c.month) + ' pro Monat</span></h2><div id="cat-box">' + donut(c) + "</div></section>";
     h += '<section class="card"><h2>Zahlungsplan <span class="hint">nächste 12 Monate</span></h2><div id="plan-box">' + renderPlan() + "</div></section>";
-    h += '<section class="card"><h2>Fixkosten nach Kategorie <span class="hint">pro Monat</span></h2>' + donut(c) + "</section>";
     h += "</div>";
     h += '<p class="note">Daten aus Finanzen.xlsx · läuft offline<br>Keine Steuer- oder Finanzberatung. Bei Unsicherheit «prüfen».</p>';
     return h;
@@ -424,16 +430,18 @@
       var large = e - s > Math.PI ? 1 : 0;
       var p = "M" + (cx + R * Math.cos(s)) + "," + (cy + R * Math.sin(s)) + " A" + R + "," + R + " 0 " + large + " 1 " + (cx + R * Math.cos(e)) + "," + (cy + R * Math.sin(e)) +
         " L" + (cx + r * Math.cos(e)) + "," + (cy + r * Math.sin(e)) + " A" + r + "," + r + " 0 " + large + " 0 " + (cx + r * Math.cos(s)) + "," + (cy + r * Math.sin(s)) + "Z";
-      paths += '<path d="' + p + '" fill="' + (x.other ? OTHER : PALETTE[i]) + '" data-i="' + i + '" data-tip="' + esc(x.k) + ": CHF " + chfShort(x.v) + " / Jahr (" + Math.round(frac * 100) + '%)"/>';
+      paths += '<path d="' + p + '" fill="' + (x.other ? OTHER : PALETTE[i]) + '" data-i="' + i + '" data-act="cat" data-tip="' + esc(x.k) + ": CHF " + chfShort(x.v) + " / Jahr (" + Math.round(frac * 100) + '%)"/>';
       a0 = a1;
     });
     var svg = '<svg viewBox="0 0 170 170" role="img" aria-label="Fixkosten nach Kategorie">' + paths +
       '<text x="85" y="80" text-anchor="middle" class="dc-l">pro Monat</text><text x="85" y="102" text-anchor="middle" class="dc-v num">' + chfShort(total / 12) + "</text></svg>";
     var lg = '<ul class="legend">' + c.cats.map(function (x, i) {
       var col = x.other ? OTHER : PALETTE[i];
-      return '<li data-i="' + i + '"><span class="sw" style="background:' + col + '"></span><span>' + esc(x.k) + '</span><span class="v num">' + chfShort(x.v / 12) + '<span class="p">' + Math.round(x.v / total * 100) + '%</span></span><span class="bar"><i style="width:' + (x.v / c.cats[0].v * 100) + "%;background:" + col + '"></i></span></li>';
+      var open = catOpen === x.k;
+      return '<li data-i="' + i + '" data-act="cat" class="' + (open ? "open" : "") + '" role="button" tabindex="0" aria-expanded="' + open + '"><span class="sw" style="background:' + col + '"></span><span>' + esc(x.k) + ' <small class="cnt">' + x.items.length + '</small></span><span class="v num">' + chfShort(x.v / 12) + '<span class="p">' + Math.round(x.v / total * 100) + '%</span><span class="chev">›</span></span><span class="bar"><i style="width:' + (x.v / c.cats[0].v * 100) + "%;background:" + col + '"></i></span></li>' +
+        (open ? '<li class="catx">' + x.items.map(function (it) { return '<button data-act="open" data-t="abo" data-key="' + esc(it.key) + '" style="--c:' + col + '"><span>' + esc(it.n) + (x.other ? ' <small>' + esc(it.k) + "</small>" : "") + '</span><span class="num">' + chf(it.m) + (it.rh && factor(it.rh) !== 12 ? '<small>' + esc(it.rh) + ", pro Monat gerechnet</small>" : "") + "</span></button>"; }).join("") + "</li>" : "");
     }).join("") + "</ul>";
-    return '<div class="donut-wrap">' + svg + "<div>" + lg + '<div style="font-size:11px;color:var(--ink-3);margin:6px 6px 0">CHF pro Monat · Anteil</div></div></div>';
+    return '<div class="donut-wrap">' + svg + "<div>" + lg + '<div style="font-size:11px;color:var(--ink-3);margin:6px 6px 0">CHF pro Monat · Anteil · Kategorie antippen = sehen, was drin ist</div></div></div>';
   }
 
   var regState = { rech: { q: "", f: "alle" }, abos: { q: "", f: "alle" }, ein: { q: "", f: "alle" }, tax: { q: "", f: "alle" }, firma: { q: "", f: "alle" }, kk: { q: "", f: "alle" } };
@@ -482,7 +490,7 @@
         : '<div class="kkseg check" role="group" aria-label="Abo-Check">' + [["", "✓ brauche ich"], ["kündigen?", "🤔 kündigen?"]].map(function (x) { return '<button data-act="abochk" data-key="' + k + '" data-name="' + esc(a.name) + '" data-v="' + x[0] + '" aria-pressed="' + ((a.check || "") === x[0]) + '">' + x[1] + "</button>"; }).join("") +
           '<button class="gekbtn" data-act="gek" data-key="' + k + '">✂︎ gekündigt</button><button data-act="edit" data-t="abo" data-key="' + k + '">✎ Bearbeiten</button></div>';
       return '<div class="item' + (gek ? " ended" : "") + '" id="' + itemId(a._key) + '"><div class="av" style="background:' + (gek ? "var(--sand-2)" : hashColor(a.kategorie)) + '">' + esc(initials(a.name)) + "</div>" +
-        '<div><div class="ttl">' + esc(a.name) + '</div><div class="meta">' + chip(a.rhythmus || "prüfen") + areaChip(a.bereich) + pendChip(a) + clipK(a._key) + info + "</div>" +
+        '<div><div class="ttl">' + esc(a.name) + '</div><div class="meta">' + '<span class="chip cat" style="--c:' + (gek ? "var(--sand-2)" : hashColor(a.kategorie)) + '">' + esc(a.kategorie || "Übrige") + "</span>" + chip(a.rhythmus || "prüfen") + areaChip(a.bereich) + pendChip(a) + clipK(a._key) + info + "</div>" +
         btns + srcLine(a.quelle) + pendDel(a) + "</div>" +
         '<div class="amt num">' + chf(a.betrag) + "<small>" + (gek ? "zählt nicht mehr" : a.jahr != null ? "CHF " + chfShort(a.jahr) + " / Jahr" : "Jahr prüfen") + "</small></div></div>";
     });
@@ -635,6 +643,8 @@
       else if (t.dataset.act === "gek") openEdit("abo", t.dataset.key, true);
       else if (t.dataset.act === "ungek") { var y3 = scrollY; setChange(t.dataset.key, "status", "läuft", t.dataset.name); load(); render(); setTab("abos"); scrollTo(0, y3); toast("Wieder als laufend markiert."); }
       else if (t.dataset.act === "editsave") saveEdit();
+      else if (t.dataset.act === "cat") { var cl = calc().cats[+t.dataset.i]; if (cl) { catOpen = catOpen === cl.k ? null : cl.k; var b5 = $("#cat-box"); if (b5) b5.innerHTML = donut(calc()); } }
+      else if (t.dataset.act === "tasksall") { tasksAll = !tasksAll; var y6 = scrollY; render(); scrollTo(0, y6); }
       else if (t.dataset.act === "dueall") { dueAll = !dueAll; var y4 = scrollY; render(); scrollTo(0, y4); }
       else if (t.dataset.act === "pendlist") openPendList();
       else if (t.dataset.act === "undochg") { var cc = getChanges(); t.dataset.k.split("\n").forEach(function (k5) { delete cc[k5]; }); localStorage.setItem(CHG, JSON.stringify(cc)); load(); render(); openPendList(); toast("Änderung rückgängig gemacht."); }
@@ -792,11 +802,12 @@
     var T = tasks();
     var h = '<section class="card todo-card"><h2>Was ist zu tun? <span class="hint">' + (T.length ? T.length + " offen" : "alles erledigt") + "</span></h2>";
     if (!T.length) return h + '<div class="empty">🎉 Nichts zu tun. Alles im Griff.</div></section>';
-    h += '<ul class="tasks">' + T.slice(0, 8).map(function (x) {
+    var lim = tasksAll ? 99 : 4;
+    h += '<ul class="tasks">' + T.slice(0, lim).map(function (x) {
       var tgt = x.open ? ' data-act="open" data-t="' + x.open[0] + '" data-key="' + esc(x.open[1]) + '"' : x.go ? ' data-go="' + x.go + '"' : x.act ? ' data-act="' + x.act + '"' : "";
       return '<li class="' + (x.bad ? "bad" : "") + '"><button class="tick" data-act="done" data-k="' + esc(x.k) + '" aria-label="Erledigt"></button><span class="ti">' + x.ic + '</span><button class="tt"' + tgt + ">" + esc(x.txt) + "</button></li>";
     }).join("") + "</ul>";
-    if (T.length > 8) h += '<div class="mini">+ ' + (T.length - 8) + " weitere</div>";
+    if (T.length > 4) h += '<button class="btn ghost slim" data-act="tasksall">' + (tasksAll ? "Weniger anzeigen" : "Alle " + T.length + " anzeigen") + "</button>";
     return h + '<div class="mini" style="margin-top:6px">Kreis antippen = erledigt. Zahlen, kündigen und einschicken machst du selbst.</div></section>';
   }
   var FLAB = { betrag: "Betrag", faellig: "Fälligkeitsdatum", status: "Status", rhythmus: "Rhythmus", verl: "Verlängerungsdatum", doppelt: "doppelt? gleicher Absender und Betrag" };
