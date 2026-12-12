@@ -419,3 +419,30 @@ details.bd .mini{margin:8px 2px}
 .konto em{display:block;font-style:normal;font-size:12px;color:#e8d3c8;margin-top:2px;line-height:1.35}
 .konto em.old{color:#ffd0a8}
 .konto .chev{color:#e8d3c8;font-size:16px}
+
+/* ---------- Lesbarkeit auf schmalen Bildschirmen (12.12.) ---------- */
+.due .ttl,.item .ttl,.pl-t b,.catx span,.plist li>span:first-child,.tips b{overflow-wrap:break-word;hyphens:auto;-webkit-hyphens:auto}
+.item .src span{overflow-wrap:anywhere}
+.chip{max-width:100%}
+.chip.cat{white-space:normal;text-align:left}
+.card h2{flex-wrap:wrap;row-gap:2px}
+@media (max-width:480px){
+  .item{grid-template-columns:40px 1fr;align-items:start}
+  .item>.av{grid-row:1/3}
+  .item>div:nth-child(2){grid-column:2;grid-row:1}
+  .item>.amt{grid-column:2;grid-row:2;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;text-align:left;border-top:1px dashed var(--sand-2);padding-top:8px}
+  .item>.amt:empty{display:none}
+  .item>.amt small{display:inline;margin:0}
+  .item.chk>.amt,.item.chk>div:last-child:empty{display:none}
+  .due li{grid-template-columns:48px 1fr;row-gap:4px}
+  .due li>.cal{grid-row:1/3;align-self:start;width:48px}
+  .due li>.amt{grid-column:2;text-align:left;font-size:15px}
+  .due li>.amt{display:flex;justify-content:space-between;align-items:center}
+  .tiles.four{grid-template-columns:repeat(2,1fr)}
+  .plan .pm:not(.sel):not(.peak) .pv{visibility:hidden}
+  .plan .pm .pv{font-size:9px}
+  .moh{grid-template-columns:40px 1fr auto;gap:9px;padding:12px 11px}
+  .sal b{font-size:15px}
+  .geldcard{grid-template-columns:auto 1fr auto}
+  .geldcard .mini6{display:none}
+}
