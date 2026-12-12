@@ -78,14 +78,16 @@
     if (/eingeschickt|eingereicht|gesendet|geschickt|hochgeladen/.test(n)) return "eingeschickt";
     return n ? "prüfen" : "noch schicken";
   }
+  function aboStatus(s) { return /gekundigt|beendet|storniert|aufgelost/.test(norm(s)) ? "gekündigt" : "läuft"; }
+  function aktiv(a) { return a.status !== "gekündigt"; }
   function bereichOf(s, def) { var n = norm(s); if (/firma|bomela|geschaft/.test(n)) return "firma"; if (/privat/.test(n)) return "privat"; return def; }
 
   /* ---------------- XLSX import ---------------- */
   var SPEC = {
-    rechnungen: [["quelle", ["quelle", "beleg", "fundort"]], ["bereich", ["bereich", "privat/firma"]], ["status", ["status"]], ["kategorie", ["kategorie"]],
+    rechnungen: [["quelle", ["quelle", "beleg", "fundort"]], ["bereich", ["bereich", "privat/firma"]], ["status", ["status"]], ["kategorie", ["kategorie"]], ["bezahltAm", ["bezahlt am"]],
       ["betrag", ["betrag", "chf", "summe", "preis"]], ["faellig", ["fallig", "due", "datum", "frist"]], ["absender", ["absender", "anbieter", "firma", "von", "name", "bezeichnung", "rechnung"]]],
-    abos: [["quelle", ["quelle", "beleg"]], ["bereich", ["bereich"]], ["kategorie", ["kategorie"]], ["jahr", ["pro jahr", "jahreskosten", "/jahr", "kosten jahr"]],
-      ["betrag", ["betrag", "chf", "preis"]], ["rhythmus", ["rhythmus", "intervall", "turnus", "periode"]], ["verl", ["verlangerung", "erneuerung", "lauft bis", "laufzeit"]],
+    abos: [["quelle", ["quelle", "beleg"]], ["bereich", ["bereich"]], ["kategorie", ["kategorie"]], ["status", ["status"]], ["gekAm", ["gekundigt am", "kundigungsdatum", "gekundigt"]], ["endet", ["lauft bis", "endet", "lauft aus", "letzter tag"]], ["jahr", ["pro jahr", "jahreskosten", "/jahr", "kosten jahr"]],
+      ["betrag", ["betrag", "chf", "preis"]], ["rhythmus", ["rhythmus", "intervall", "turnus", "periode"]], ["verl", ["verlangerung", "erneuerung", "laufzeit"]],
       ["frist", ["kundigung", "frist"]], ["name", ["name", "abo", "anbieter", "bezeichnung", "posten", "was", "fixkost"]]],
     einnahmen: [["quelle", ["quelle", "beleg"]], ["bereich", ["bereich"]], ["betrag", ["betrag", "chf"]], ["rhythmus", ["rhythmus", "intervall", "turnus"]],
       ["datum", ["datum", "monat", "eingang"]], ["name", ["art", "bezeichnung", "einnahme", "name", "was", "posten", "von", "arbeitgeber"]]],
@@ -141,14 +143,14 @@
     });
     rowsOf(findSheet(wb, ["rechnung"]), SPEC.rechnungen).forEach(function (r) {
       if (!String(r.absender || "").trim() && r.betrag === "") return;
-      D.rechnungen.push({ absender: clean(r.absender) || "prüfen", kategorie: clean(r.kategorie), betrag: parseAmount(r.betrag), faellig: (parseDate(r.faellig) && iso(parseDate(r.faellig))) || "", status: statusOf(r.status), quelle: clean(r.quelle), bereich: bereichOf(r.bereich, "privat") });
+      D.rechnungen.push({ absender: clean(r.absender) || "prüfen", kategorie: clean(r.kategorie), betrag: parseAmount(r.betrag), faellig: (parseDate(r.faellig) && iso(parseDate(r.faellig))) || "", status: statusOf(r.status), bezahltAm: (parseDate(r.bezahltAm) && iso(parseDate(r.bezahltAm))) || "", quelle: clean(r.quelle), bereich: bereichOf(r.bereich, "privat") });
     });
     rowsOf(findSheet(wb, ["abo", "fixkost"]), SPEC.abos).forEach(function (r) {
       if (!String(r.name || "").trim()) return;
       var b = parseAmount(r.betrag), f = factor(r.rhythmus), j = parseAmount(r.jahr);
       if (j == null && b != null && f != null) j = b * f;
-      var v = parseDate(r.verl);
-      D.abos.push({ name: clean(r.name), kategorie: clean(r.kategorie) || "Übrige", betrag: b, rhythmus: clean(r.rhythmus) || "prüfen", jahr: j, verl: v ? iso(v) : "", verlText: v ? "" : clean(r.verl), frist: clean(r.frist), quelle: clean(r.quelle), bereich: bereichOf(r.bereich, "privat") });
+      var v = parseDate(r.verl), ga = parseDate(r.gekAm), en = parseDate(r.endet);
+      D.abos.push({ status: aboStatus(r.status), gekAm: ga ? iso(ga) : "", endet: en ? iso(en) : "", name: clean(r.name), kategorie: clean(r.kategorie) || "Übrige", betrag: b, rhythmus: clean(r.rhythmus) || "prüfen", jahr: j, verl: v ? iso(v) : "", verlText: v ? "" : clean(r.verl), frist: clean(r.frist), quelle: clean(r.quelle), bereich: bereichOf(r.bereich, "privat") });
     });
     rowsOf(findSheet(wb, ["einnahm"]), SPEC.einnahmen).forEach(function (r) {
       if (!String(r.name || "").trim()) return;
@@ -264,6 +266,7 @@
       if (p.bereich === "firma" && /rechnung|abo|einnahme/.test(p.t)) D.firma.push(Object.assign({ art: p.t === "rechnung" ? "Rechnung" : p.t === "abo" ? "Abo" : "Einnahme", name: f.name, kategorie: f.kategorie, betrag: f.betrag, rhythmus: f.rhythmus, datum: f.datum, status: f.status || "", quelle: f.quelle }, tag));
     });
   }
+  var dueAll = false;
   var RAW, D, filter = localStorage.getItem(FILTER_KEY) || "privat", tab = "home";
   function load() {
     var stored = null;
@@ -284,7 +287,8 @@
     Object.keys(c).forEach(function (k) { var x = c[k]; (byKey[x.key] = byKey[x.key] || []).push(x); });
     function ap(type, arr, nf, af) {
       arr.forEach(function (it) {
-        var L = byKey[pendKey(type, it[nf], it[af])]; if (type === "abo") it.check = "";
+        var key = it._key || pendKey(type, it[nf], it[af]); it._key = key;
+        var L = byKey[key]; if (type === "abo") it.check = "";
         if (!L) return;
         L.forEach(function (x) { if (x.feld === "check") it.check = x.wert; else { it[x.feld] = x.wert; it.changed = true; } });
         if (type === "abo") { var f = factor(it.rhythmus); if (it.betrag != null && f != null) it.jahr = it.betrag * f; }
@@ -299,20 +303,24 @@
   /* ---------------- computations ---------------- */
   function calc() {
     var t = today(), lim = addDays(t, 60);
-    var abos = D.abos.filter(inF), rech = D.rechnungen.filter(inF), ein = D.einnahmen.filter(inF);
+    var abos = D.abos.filter(inF).filter(aktiv), rech = D.rechnungen.filter(inF), ein = D.einnahmen.filter(inF);
     var year = 0, unknown = 0;
     abos.forEach(function (a) { if (a.jahr != null && !isNaN(a.jahr)) year += a.jahr; else unknown++; });
     var due = [];
     rech.forEach(function (r) {
       if (r.status === "bezahlt") return; var d = fromIso(r.faellig);
-      if (!d) { due.push({ date: null, title: r.absender, sub: "Rechnung · Datum prüfen", amt: r.betrag, over: false, kind: "Rechnung" }); return; }
-      if (d <= lim) due.push({ date: d, title: r.absender, sub: "Rechnung" + (r.status === "prüfen" ? " · prüfen" : ""), amt: r.betrag, over: d < t, kind: "Rechnung", bereich: r.bereich });
+      if (!d) { due.push({ date: null, title: r.absender, sub: "Rechnung · Datum prüfen", amt: r.betrag, over: false, kind: "Rechnung", t: "rechnung", key: r._key }); return; }
+      if (d <= lim) due.push({ date: d, title: r.absender, sub: "Rechnung" + (r.status === "prüfen" ? " · prüfen" : ""), amt: r.betrag, over: d < t, kind: "Rechnung", bereich: r.bereich, t: "rechnung", key: r._key });
     });
     abos.forEach(function (a) {
       var v = fromIso(a.verl); if (!v) return;
-      if (v >= t && v <= lim) due.push({ date: v, title: a.name, sub: "Verlängerung · " + (a.rhythmus || ""), amt: a.betrag, over: false, kind: "Verlängerung", bereich: a.bereich });
+      if (v >= t && v <= lim) due.push({ date: v, title: a.name, sub: "Verlängerung · " + (a.rhythmus || ""), amt: a.betrag, over: false, kind: "Verlängerung", bereich: a.bereich, t: "abo", key: a._key });
       var fd = fristDays(a.frist);
-      if (fd) { var k = addDays(v, -Math.round(fd)); if (k >= t && k <= lim) due.push({ date: k, title: a.name, sub: "Letzter Tag zum Kündigen (Frist " + a.frist + ")", amt: null, over: false, kind: "Kündigungsfrist", bereich: a.bereich }); }
+      if (fd) { var k = addDays(v, -Math.round(fd)); if (k >= t && k <= lim) due.push({ date: k, title: a.name, sub: "Letzter Tag zum Kündigen (Frist " + a.frist + ")", amt: null, over: false, kind: "Kündigungsfrist", bereich: a.bereich, t: "abo", key: a._key }); }
+    });
+    D.abos.filter(inF).forEach(function (a) {
+      if (aktiv(a)) return; var e = fromIso(a.endet);
+      if (e && e >= t && e <= lim) due.push({ date: e, title: a.name, sub: "Gekündigt · läuft an diesem Tag aus", amt: null, over: false, kind: "Abo endet", bereich: a.bereich, t: "abo", key: a._key });
     });
     due.sort(function (a, b) { return (a.date || 0) - (b.date || 0); });
     var overdue = due.filter(function (x) { return x.over; });
@@ -352,8 +360,8 @@
   function pendDel(x) { return x.pending ? '<button class="del" data-act="delp" data-id="' + esc(x.pid) + '" aria-label="Eigenen Eintrag entfernen">×</button>' : ""; }
   function srcLine(q) { return q ? '<div class="src">' + ic("pin") + "<span>" + esc(q) + "</span></div>" : ""; }
   function banner() {
-    var pend = getPending(), ch = getChanges(), uns = pend.filter(function (p) { return !p.exportedAt; }).length + Object.keys(ch).filter(function (k) { return !ch[k].exportedAt; }).length;
-    var pb = uns ? '<div class="banner pend"><div><b>' + uns + (uns > 1 ? ' Änderungen' : ' Änderung') + ' noch nicht gesichert.</b> Sichere sie in iCloud Drive → Finanzen, dann übernehme ich sie beim nächsten Update in Finanzen.xlsx.</div><button data-act="export">Sichern</button></div>' : "";
+    var uns = unsaved();
+    var pb = uns ? '<div class="banner pend" data-act="pendlist" role="button" tabindex="0"><div><b>' + uns + (uns > 1 ? ' Eingaben' : ' Eingabe') + ' noch nicht in Finanzen.xlsx.</b> Gemeint sind deine neuen Einträge und Änderungen in der App, keine Belege. <u>Antippen zum Ansehen</u></div><button data-act="export">Sichern</button></div>' : "";
     if (!RAW.meta.demo) { var up = fromIso(RAW.meta.updated), age = up ? diffDays(today(), up) : 0; return pb + (age > 7 ? '<div class="banner"><div><b>Daten ' + age + ' Tage alt.</b> Lade die neueste Finanzen.xlsx, damit alles stimmt.</div><button data-act="sheet">Laden</button></div>' : ""); }
     return pb + _demoBanner();
   }
@@ -385,14 +393,15 @@
     if (!c.due.length) h += '<div class="empty">Nichts fällig. Geniess es ✨</div>';
     else {
       h += '<ul class="due">';
-      c.due.slice(0, 8).forEach(function (x) {
+      c.due.slice(0, dueAll ? 999 : 8).forEach(function (x) {
         var d = x.date;
-        h += '<li class="' + (x.over ? "over" : "") + '"><div class="cal">' + (d ? '<div class="d">' + d.getDate() + '</div><div class="m">' + MON[d.getMonth()] + "</div>" : '<div class="d">?</div><div class="m">prüfen</div>') + "</div>" +
+        h += '<li class="' + (x.over ? "over" : "") + '" data-act="open" data-t="' + x.t + '" data-key="' + esc(x.key) + '" role="button" tabindex="0" title="Antippen zum Bearbeiten"><div class="cal">' + (d ? '<div class="d">' + d.getDate() + '</div><div class="m">' + MON[d.getMonth()] + "</div>" : '<div class="d">?</div><div class="m">prüfen</div>') + "</div>" +
           '<div><div class="ttl">' + esc(x.title) + '</div><div class="meta"><span class="when">' + (d ? (x.over ? "überfällig " + rel(d) : rel(d)) : "Datum fehlt") + "</span><span>" + esc(x.sub) + "</span>" + areaChip(x.bereich) + "</div></div>" +
-          '<div class="amt num">' + (x.amt != null ? chf(x.amt) : (x.kind === "Kündigungsfrist" ? chip("Frist", "warn") : "")) + "</div></li>";
+          '<div class="amt num">' + (x.amt != null ? chf(x.amt) : (x.kind === "Kündigungsfrist" ? chip("Frist", "warn") : x.kind === "Abo endet" ? chip("endet", "good") : "")) + '<span class="go">›</span></div></li>';
       });
       h += "</ul>";
-      if (c.due.length > 8) h += '<div class="empty">+ ' + (c.due.length - 8) + " weitere im Zahlungsplan</div>";
+      if (c.due.length > 8) h += '<button class="btn ghost slim" data-act="dueall">' + (dueAll ? "Weniger anzeigen" : "Alle " + c.due.length + " anzeigen") + "</button>";
+      h += '<div class="mini" style="margin-top:6px">Eintrag antippen = direkt zum Eintrag und bearbeiten.</div>';
     }
     h += '<button class="btn ghost" data-act="ics">📅 In iPhone-Kalender übernehmen</button></section>';
     if (filter !== "firma") h += renderBudget().replace('<section class="card budget">', '<section class="card budget" style="margin:0">');
@@ -447,11 +456,12 @@
     }).sort(function (a, b) { var p = function (r) { return r.status === "bezahlt" ? 1 : 0; }; return p(a) - p(b) || (a.faellig || "9").localeCompare(b.faellig || "9"); });
     return rows.map(function (r) {
       var d = fromIso(r.faellig), over = r.status !== "bezahlt" && d && d < t;
-      return '<div class="item' + (over ? " over" : "") + '"><div class="av" style="background:' + (over ? "var(--bad)" : hashColor(r.absender)) + '">' + esc(initials(r.absender)) + "</div>" +
-        '<div><div class="ttl">' + esc(r.absender) + '</div><div class="meta">' + statusChip(r.status) + (over ? chip("⚠︎ überfällig", "bad") : "") + areaChip(r.bereich) + pendChip(r) + clip("rechnung", r.absender, r.betrag) +
-        "<span>fällig " + (d ? dCH(d) + " · " + rel(d) : "prüfen") + "</span></div>" +
-        '<div class="kkseg">' + (r.status !== "bezahlt" ? '<button class="paybtn" data-act="paid" data-key="' + esc(pendKey("rechnung", r.absender, r.betrag)) + '" data-name="' + esc(r.absender) + '" data-v="bezahlt">✓ Als bezahlt markieren</button>'
-          : (r.changed ? '<button data-act="paid" data-key="' + esc(pendKey("rechnung", r.absender, r.betrag)) + '" data-name="' + esc(r.absender) + '" data-v="offen">↺ doch nicht bezahlt</button>' : "")) + "</div>" +
+      return '<div class="item' + (over ? " over" : "") + (r.status === "bezahlt" ? " paid" : "") + '" id="' + itemId(r._key) + '"><div class="av" style="background:' + (over ? "var(--bad)" : hashColor(r.absender)) + '">' + esc(initials(r.absender)) + "</div>" +
+        '<div><div class="ttl">' + esc(r.absender) + '</div><div class="meta">' + statusChip(r.status) + (over ? chip("⚠︎ überfällig", "bad") : "") + areaChip(r.bereich) + pendChip(r) + clipK(r._key) +
+        "<span>fällig " + (d ? dCH(d) + " · " + rel(d) : "prüfen") + "</span>" + (r.status === "bezahlt" && r.bezahltAm ? "<span>· bezahlt am " + dCH(fromIso(r.bezahltAm)) + "</span>" : "") + "</div>" +
+        '<div class="kkseg">' + (r.status !== "bezahlt" ? '<button class="paybtn" data-act="paid" data-key="' + esc(r._key) + '" data-name="' + esc(r.absender) + '" data-v="bezahlt">✓ Als bezahlt abhaken</button>'
+          : (r.changed ? '<button data-act="paid" data-key="' + esc(r._key) + '" data-name="' + esc(r.absender) + '" data-v="offen">↺ doch nicht bezahlt</button>' : "")) +
+        '<button data-act="edit" data-t="rechnung" data-key="' + esc(r._key) + '">✎ Bearbeiten</button></div>' +
         srcLine(r.quelle) + pendDel(r) + "</div>" +
         '<div class="amt num">' + chf(r.betrag) + (r.kategorie ? "<small>" + esc(r.kategorie) + "</small>" : "") + "</div></div>";
     });
@@ -459,18 +469,22 @@
   function listAbos() {
     var st = regState.abos;
     var rows = D.abos.filter(inF).filter(function (a) {
-      if (st.f === "__check") return a.check === "kündigen?";
+      if (st.f === "__check") return a.check === "kündigen?" && aktiv(a);
+      if (st.f === "__gek") return !aktiv(a);
       if (st.f !== "alle" && (a.kategorie || "Übrige") !== st.f) return false;
-      return match(st.q, [a.name, a.kategorie, a.rhythmus, a.quelle, a.frist]);
-    }).sort(function (a, b) { return (b.jahr || 0) - (a.jahr || 0); });
+      return match(st.q, [a.name, a.kategorie, a.rhythmus, a.quelle, a.frist, a.status]);
+    }).sort(function (a, b) { return (aktiv(a) ? 0 : 1) - (aktiv(b) ? 0 : 1) || (b.jahr || 0) - (a.jahr || 0); });
     return rows.map(function (a) {
-      var v = fromIso(a.verl);
-      return '<div class="item"><div class="av" style="background:' + hashColor(a.kategorie) + '">' + esc(initials(a.name)) + "</div>" +
-        '<div><div class="ttl">' + esc(a.name) + '</div><div class="meta">' + chip(a.rhythmus || "prüfen") + areaChip(a.bereich) + pendChip(a) + clip("abo", a.name, a.betrag) +
-        "<span>" + (v ? "verlängert " + dCH(v) : a.verlText ? esc(a.verlText) : "Verlängerung –") + "</span>" + (a.frist ? "<span>· Kündigung " + esc(a.frist) + "</span>" : "") + "</div>" +
-        '<div class="kkseg check" role="group" aria-label="Abo-Check">' + [["", "✓ brauche ich"], ["kündigen?", "🤔 kündigen?"]].map(function (x) { return '<button data-act="abochk" data-key="' + esc(pendKey("abo", a.name, a.betrag)) + '" data-name="' + esc(a.name) + '" data-v="' + x[0] + '" aria-pressed="' + ((a.check || "") === x[0]) + '">' + x[1] + "</button>"; }).join("") + "</div>" +
-        srcLine(a.quelle) + pendDel(a) + "</div>" +
-        '<div class="amt num">' + chf(a.betrag) + "<small>" + (a.jahr != null ? "CHF " + chfShort(a.jahr) + " / Jahr" : "Jahr prüfen") + "</small></div></div>";
+      var v = fromIso(a.verl), gek = !aktiv(a), k = esc(a._key), ga = fromIso(a.gekAm), en = fromIso(a.endet);
+      var info = gek ? chip("✂︎ gekündigt" + (ga ? " am " + dCH(ga) : ""), "good") + (en ? "<span>" + (en < today() ? "beendet " : "läuft bis ") + dCH(en) + "</span>" : "")
+        : "<span>" + (v ? "verlängert " + dCH(v) : a.verlText ? esc(a.verlText) : "Verlängerung –") + "</span>" + (a.frist ? "<span>· Kündigung " + esc(a.frist) + "</span>" : "");
+      var btns = gek ? '<div class="kkseg"><button data-act="edit" data-t="abo" data-key="' + k + '">✎ Bearbeiten</button><button data-act="ungek" data-key="' + k + '" data-name="' + esc(a.name) + '">↺ doch nicht gekündigt</button></div>'
+        : '<div class="kkseg check" role="group" aria-label="Abo-Check">' + [["", "✓ brauche ich"], ["kündigen?", "🤔 kündigen?"]].map(function (x) { return '<button data-act="abochk" data-key="' + k + '" data-name="' + esc(a.name) + '" data-v="' + x[0] + '" aria-pressed="' + ((a.check || "") === x[0]) + '">' + x[1] + "</button>"; }).join("") +
+          '<button class="gekbtn" data-act="gek" data-key="' + k + '">✂︎ gekündigt</button><button data-act="edit" data-t="abo" data-key="' + k + '">✎ Bearbeiten</button></div>';
+      return '<div class="item' + (gek ? " ended" : "") + '" id="' + itemId(a._key) + '"><div class="av" style="background:' + (gek ? "var(--sand-2)" : hashColor(a.kategorie)) + '">' + esc(initials(a.name)) + "</div>" +
+        '<div><div class="ttl">' + esc(a.name) + '</div><div class="meta">' + chip(a.rhythmus || "prüfen") + areaChip(a.bereich) + pendChip(a) + clipK(a._key) + info + "</div>" +
+        btns + srcLine(a.quelle) + pendDel(a) + "</div>" +
+        '<div class="amt num">' + chf(a.betrag) + "<small>" + (gek ? "zählt nicht mehr" : a.jahr != null ? "CHF " + chfShort(a.jahr) + " / Jahr" : "Jahr prüfen") + "</small></div></div>";
     });
   }
   function listEin() {
@@ -512,8 +526,8 @@
     $("#v-home").innerHTML = renderHome(c);
     var cats = []; D.abos.filter(inF).forEach(function (a) { var k = a.kategorie || "Übrige"; if (cats.indexOf(k) < 0) cats.push(k); });
     $("#v-rech").innerHTML = regShell("rech", "Rechnungen", "offen", "CHF " + chfShort(c.openSum), [["alle", "Alle"], ["offen", "Offen"], ["ueber", "Überfällig"], ["prüfen", "Prüfen"], ["bezahlt", "Bezahlt"]]);
-    var ac = aboCheck();
-    $("#v-abos").innerHTML = regShell("abos", "Abos & Fixkosten", "pro Jahr", "CHF " + chfShort(c.year), [["alle", "Alle"], ["__check", "🤔 Abo-Check" + (ac.n ? " (" + ac.n + ")" : "")]].concat(cats.map(function (k) { return [k, k]; }))) +
+    var ac = aboCheck(), ng = D.abos.filter(inF).filter(function (a) { return !aktiv(a); }).length;
+    $("#v-abos").innerHTML = regShell("abos", "Abos & Fixkosten", "pro Jahr", "CHF " + chfShort(c.year), [["alle", "Alle"], ["__check", "🤔 Abo-Check" + (ac.n ? " (" + ac.n + ")" : "")], ["__gek", "✂︎ Gekündigt" + (ng ? " (" + ng + ")" : "")]].concat(cats.map(function (k) { return [k, k]; }))) +
       (ac.n ? '<p class="note">Markiert zum Überdenken: CHF ' + chfShort(ac.year) + " pro Jahr Sparpotenzial. Kündigen machst du selbst.</p>" : '<p class="note">Tipp: Markiere Abos mit «🤔 kündigen?», dann siehst du dein Sparpotenzial.</p>');
     $("#v-ziele").innerHTML = renderZieleView();
     $("#v-mehr").innerHTML = renderMehr();
@@ -582,7 +596,7 @@
         localStorage.setItem(STORE, JSON.stringify(data));
         var have = {}, E = expand(data);
         E.rechnungen.forEach(function (r) { have[pendKey("rechnung", r.absender, r.betrag)] = r.status; });
-        E.abos.forEach(function (r) { have[pendKey("abo", r.name, r.betrag)] = 1; });
+        E.abos.forEach(function (r) { have[pendKey("abo", r.name, r.betrag)] = r.status || 1; });
         E.einnahmen.forEach(function (r) { have[pendKey("einnahme", r.name, r.betrag)] = 1; });
         (E.budget || []).forEach(function (r) { have[pendKey("topf", r.name, r.betrag)] = 1; });
         (E.kk || []).forEach(function (r) { have[pendKey("kk", r.name, r.betrag)] = r.status; });
@@ -599,6 +613,7 @@
   function bind() {
     document.addEventListener("click", function (e) {
       var t = e.target.closest("[data-tab],[data-filter],[data-go],[data-act],[data-f],[data-addtype],[data-plan]"); if (!t) return;
+      if (t.dataset.act === "pendlist" && e.target.closest("button[data-act=export]")) t = e.target.closest("button[data-act=export]");
       if (t.dataset.tab) setTab(t.dataset.tab);
       else if (t.dataset.filter) setFilter(t.dataset.filter);
       else if (t.dataset.go) setTab(t.dataset.go);
@@ -615,6 +630,16 @@
       else if (t.dataset.act === "goal") openGoal(+t.dataset.i);
       else if (t.dataset.act === "goalsave") { var v = parseAmount($("#goal-in").value); if (v == null) { toast("Bitte Betrag eingeben."); return; } setChange(pendKey("ziel", editGoal.name, editGoal.ziel), "gespart", v, editGoal.name); load(); render(); sheetClose(); toast("✓ Sparstand gespeichert."); }
       else if (t.dataset.act === "ics") exportCalendar();
+      else if (t.dataset.act === "open") openItem(t.dataset.t, t.dataset.key);
+      else if (t.dataset.act === "edit") openEdit(t.dataset.t, t.dataset.key);
+      else if (t.dataset.act === "gek") openEdit("abo", t.dataset.key, true);
+      else if (t.dataset.act === "ungek") { var y3 = scrollY; setChange(t.dataset.key, "status", "läuft", t.dataset.name); load(); render(); setTab("abos"); scrollTo(0, y3); toast("Wieder als laufend markiert."); }
+      else if (t.dataset.act === "editsave") saveEdit();
+      else if (t.dataset.act === "dueall") { dueAll = !dueAll; var y4 = scrollY; render(); scrollTo(0, y4); }
+      else if (t.dataset.act === "pendlist") openPendList();
+      else if (t.dataset.act === "undochg") { var cc = getChanges(); t.dataset.k.split("\n").forEach(function (k5) { delete cc[k5]; }); localStorage.setItem(CHG, JSON.stringify(cc)); load(); render(); openPendList(); toast("Änderung rückgängig gemacht."); }
+      else if (t.dataset.act === "delp2") { setPending(getPending().filter(function (p) { return p.id !== t.dataset.id; })); load(); render(); openPendList(); toast("Eintrag verworfen."); }
+      else if (t.dataset.act === "pendgo") { sheetClose(); if (t.dataset.t === "rechnung" || t.dataset.t === "abo") openItem(t.dataset.t, t.dataset.key, true); else setTab({ kk: "kk", ziel: "ziele", einnahme: "ein", topf: "home" }[t.dataset.t] || "home"); }
       else if (t.dataset.act === "paid") { setChange(t.dataset.key, "status", t.dataset.v, t.dataset.name); var y0 = scrollY; load(); render(); setTab("rech"); scrollTo(0, y0); toast(t.dataset.v === "bezahlt" ? "✓ " + t.dataset.name + " ist bezahlt" : "Wieder offen"); }
       else if (t.dataset.act === "fix") openFix(+t.dataset.i);
       else if (t.dataset.act === "fixsave") saveFix();
@@ -635,6 +660,7 @@
       else if (t.dataset.addtype) { addType = t.dataset.addtype; renderForm(); }
       else if (t.dataset.act === "demo") { localStorage.removeItem(STORE); RAW = demo(); D = RAW; render(); sheet(false); toast("Beispieldaten werden angezeigt."); }
     });
+    document.addEventListener("keydown", function (e) { if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[role=button][data-act]")) { e.preventDefault(); e.target.click(); } });
     document.addEventListener("input", function (e) { var id = e.target.dataset && e.target.dataset.q; if (id) { regState[id].q = e.target.value; fillList(id); } });
     $("#addform").addEventListener("submit", saveAdd);
     $("#add-file").addEventListener("change", function (e) { var f = e.target.files[0]; $("#add-file-name").textContent = f ? "📎 " + f.name : "Foto oder PDF wählen"; });
@@ -725,7 +751,7 @@
   function missing() {
     var m = [], dn = getDone();
     D.rechnungen.forEach(function (r) { var w = []; if (r.betrag == null) w.push("betrag"); if (!r.faellig && r.status !== "bezahlt") w.push("faellig"); if (r.status === "prüfen") w.push("status"); if (w.length) m.push({ t: "rechnung", reg: "Rechnung", n: r.absender, b: r.betrag, w: w, go: "rech", it: r }); });
-    D.abos.forEach(function (a) { var w = []; if (a.betrag == null) w.push("betrag"); if (factor(a.rhythmus) == null) w.push("rhythmus"); if (a.frist && fristDays(a.frist) && !a.verl) w.push("verl"); if (w.length) m.push({ t: "abo", reg: "Abo", n: a.name, b: a.betrag, w: w, go: "abos", it: a }); });
+    D.abos.filter(aktiv).forEach(function (a) { var w = []; if (a.betrag == null) w.push("betrag"); if (factor(a.rhythmus) == null) w.push("rhythmus"); if (a.frist && fristDays(a.frist) && !a.verl) w.push("verl"); if (w.length) m.push({ t: "abo", reg: "Abo", n: a.name, b: a.betrag, w: w, go: "abos", it: a }); });
     D.einnahmen.forEach(function (e) { var w = []; if (e.betrag == null) w.push("betrag"); if (!e.rhythmus) w.push("rhythmus"); if (w.length) m.push({ t: "einnahme", reg: "Einnahme", n: e.name, b: e.betrag, w: w, go: "ein", it: e }); });
     (D.kk || []).forEach(function (k) { if (k.status === "prüfen") m.push({ t: "kk", reg: "Krankenkasse", n: k.name, b: k.betrag, w: ["status"], go: "kk", it: k }); });
     dupes().forEach(function (r) { var k = "dup" + norm(r.absender) + r.betrag; if (!dn[k]) m.push({ t: "rechnung", reg: "Rechnung", n: r.absender, b: r.betrag, w: ["doppelt"], go: "rech", dup: k, it: r }); });
@@ -748,15 +774,15 @@
     else { var up = fromIso(RAW.meta.updated); if (up && diffDays(t, up) > 7) T.push({ k: "stale" + RAW.meta.updated, ic: "🔄", txt: "Daten sind " + diffDays(t, up) + " Tage alt. Neue Finanzen.xlsx laden", act: "sheet", prio: 1 }); }
     D.rechnungen.forEach(function (r) {
       if (r.status === "bezahlt") return; var d = fromIso(r.faellig); if (!d) return; var n = diffDays(d, t);
-      if (n < 0) T.push({ k: "pay" + r.absender + r.faellig, ic: "⚠︎", txt: "Zahlen: " + r.absender + " " + chf(r.betrag) + " (überfällig seit " + (-n) + " Tagen)", go: "rech", bad: true, prio: 0 });
-      else if (n <= 7) T.push({ k: "pay" + r.absender + r.faellig, ic: "💸", txt: "Zahlen bis " + dCH(d) + ": " + r.absender + " " + chf(r.betrag), go: "rech", prio: 2 });
+      if (n < 0) T.push({ k: "pay" + r.absender + r.faellig, ic: "⚠︎", txt: "Zahlen: " + r.absender + " " + chf(r.betrag) + " (überfällig seit " + (-n) + " Tagen)", open: ["rechnung", r._key], bad: true, prio: 0 });
+      else if (n <= 7) T.push({ k: "pay" + r.absender + r.faellig, ic: "💸", txt: "Zahlen bis " + dCH(d) + ": " + r.absender + " " + chf(r.betrag), open: ["rechnung", r._key], prio: 2 });
     });
     (D.kk || []).forEach(function (k) { if (k.status === "noch schicken") T.push({ k: "kk" + k.name + k.betrag, ic: "🩺", txt: "An Krankenkasse schicken: " + k.name + " " + chf(k.betrag), go: "kk", prio: 3 }); });
-    D.abos.forEach(function (a) { var v = fromIso(a.verl), fd = fristDays(a.frist); if (!v || !fd) return; var kd = addDays(v, -Math.round(fd)), n = diffDays(kd, t); if (n >= 0 && n <= 30) T.push({ k: "kd" + a.name + a.verl, ic: "✂︎", txt: "Entscheiden bis " + dCH(kd) + ": " + a.name + " behalten oder kündigen?", go: "abos", prio: 2 }); });
+    D.abos.filter(aktiv).forEach(function (a) { var v = fromIso(a.verl), fd = fristDays(a.frist); if (!v || !fd) return; var kd = addDays(v, -Math.round(fd)), n = diffDays(kd, t); if (n >= 0 && n <= 30) T.push({ k: "kd" + a.name + a.verl, ic: "✂︎", txt: "Entscheiden bis " + dCH(kd) + ": " + a.name + " behalten oder kündigen?", open: ["abo", a._key], prio: 2 }); });
     var miss = D.steuern.filter(function (s2) { return /fehlt/.test(norm(s2.status)); }).length;
     if (miss && filter !== "firma") T.push({ k: "tax" + miss, ic: "🧾", txt: miss + " Steuerunterlagen fehlen noch", go: "tax", prio: 4 });
-    var uns = getPending().filter(function (p2) { return !p2.exportedAt; }).length + Object.keys(ch).filter(function (k) { return !ch[k].exportedAt; }).length;
-    if (uns) T.push({ k: "save" + uns, ic: "💾", txt: uns + " Änderungen in der App sichern", act: "export", prio: 1 });
+    var uns = unsaved();
+    if (uns) T.push({ k: "save" + uns, ic: "💾", txt: uns + (uns > 1 ? " Eingaben" : " Eingabe") + " noch nicht in Finanzen.xlsx (keine Belege) · ansehen", act: "pendlist", prio: 1 });
     var m = missing(); if (m.length) T.push({ k: "miss" + m.length, ic: "🔎", txt: m.length + " Einträge prüfen (Angaben fehlen" + (m.some(function (x) { return x.dup; }) ? " oder doppelt" : "") + ")", go: "check", prio: 3 });
     yearDates().forEach(function (y2) { T.push({ k: "yd" + y2.k, ic: "📌", txt: dCH(y2.d) + ": " + y2.txt, prio: 4 }); });
     var done = getDone();
@@ -767,7 +793,7 @@
     var h = '<section class="card todo-card"><h2>Was ist zu tun? <span class="hint">' + (T.length ? T.length + " offen" : "alles erledigt") + "</span></h2>";
     if (!T.length) return h + '<div class="empty">🎉 Nichts zu tun. Alles im Griff.</div></section>';
     h += '<ul class="tasks">' + T.slice(0, 8).map(function (x) {
-      var tgt = x.go ? ' data-go="' + x.go + '"' : x.act ? ' data-act="' + x.act + '"' : "";
+      var tgt = x.open ? ' data-act="open" data-t="' + x.open[0] + '" data-key="' + esc(x.open[1]) + '"' : x.go ? ' data-go="' + x.go + '"' : x.act ? ' data-act="' + x.act + '"' : "";
       return '<li class="' + (x.bad ? "bad" : "") + '"><button class="tick" data-act="done" data-k="' + esc(x.k) + '" aria-label="Erledigt"></button><span class="ti">' + x.ic + '</span><button class="tt"' + tgt + ">" + esc(x.txt) + "</button></li>";
     }).join("") + "</ul>";
     if (T.length > 8) h += '<div class="mini">+ ' + (T.length - 8) + " weitere</div>";
@@ -896,7 +922,7 @@
   }
 
   /* ---------------- Abo-Check ---------------- */
-  function aboCheck() { var l = D.abos.filter(inF).filter(function (a) { return a.check === "kündigen?"; }); return { n: l.length, year: l.reduce(function (s, a) { return s + (a.jahr || 0); }, 0) }; }
+  function aboCheck() { var l = D.abos.filter(inF).filter(function (a) { return a.check === "kündigen?" && aktiv(a); }); return { n: l.length, year: l.reduce(function (s, a) { return s + (a.jahr || 0); }, 0) }; }
 
   /* ---------------- Firma-Übersicht ---------------- */
   function renderFirmaSum() {
@@ -931,7 +957,7 @@
         "BEGIN:VALARM", "ACTION:DISPLAY", "DESCRIPTION:" + icsEsc(title), "TRIGGER:PT9H", "END:VALARM", "END:VEVENT"].join("\r\n"));
     }
     D.rechnungen.forEach(function (r) { if (r.status !== "bezahlt") add(fromIso(r.faellig), "💸 Zahlen: " + r.absender + (r.betrag != null ? " (CHF " + chfShort(r.betrag) + ")" : ""), "Rechnung fällig. Quelle: " + (r.quelle || "-"), 3); });
-    D.abos.forEach(function (a) {
+    D.abos.filter(aktiv).forEach(function (a) {
       var v = fromIso(a.verl); if (!v) return;
       add(v, "🔁 Verlängerung: " + a.name, "Abo verlängert sich. Betrag: " + chf(a.betrag), 3);
       var fd = fristDays(a.frist); if (fd) add(addDays(v, -Math.round(fd)), "✂︎ Letzter Tag zum Kündigen: " + a.name, "Kündigungsfrist " + a.frist + ". Nur kündigen, wenn du das willst.", 7);
@@ -984,7 +1010,7 @@
 
   /* ---------------- Monatsbudget ---------------- */
   function budget() {
-    var t = today(), ein = D.einnahmen.filter(inF), abos = D.abos.filter(inF);
+    var t = today(), ein = D.einnahmen.filter(inF), abos = D.abos.filter(inF).filter(aktiv);
     var income = 0, incUnknown = 0;
     ein.forEach(function (e) { var f = factor(e.rhythmus); if (f && e.betrag != null) income += e.betrag * f / 12; else if (f !== 0) incUnknown++; });
     var fix = 0, res = [], resAvg = 0, unknown = [];
@@ -1042,7 +1068,7 @@
     for (var i = 0; i < 12; i++) months.push({ d: new Date(start.getFullYear(), start.getMonth() + i, 1), sum: 0, items: [] });
     var undated = [];
     function idx(d) { return (d.getFullYear() - start.getFullYear()) * 12 + d.getMonth() - start.getMonth(); }
-    D.abos.filter(inF).forEach(function (a) {
+    D.abos.filter(inF).filter(aktiv).forEach(function (a) {
       var f = factor(a.rhythmus), b = a.betrag; if (b == null || !f) return;
       if (f === 12 || f === 52) { var per = f === 12 ? b : b * 52 / 12; months.forEach(function (m) { m.sum += per; m.items.push({ n: a.name, v: per, k: "Abo · " + a.rhythmus }); }); return; }
       var v = fromIso(a.verl); if (!v) { undated.push({ n: a.name, v: b, k: a.rhythmus }); return; }
@@ -1105,6 +1131,7 @@
     setPending(list);
     attach(rowKey(addType, f.name, f.betrag), bf).then(function () { $("#add-file").value = ""; $("#add-file-name").textContent = "Foto oder PDF wählen"; load(); render(); sheetClose(); toast("✓ Gespeichert" + (bf ? " mit Beleg" : "") + ". Denk ans Sichern für die Tabelle."); });
   }
+  var FELD = { status: "Status", check: "Abo-Check", gespart: "Gespart", betrag: "Betrag", faellig: "fällig am", verl: "nächste Verlängerung", rhythmus: "Rhythmus", frist: "Kündigungsfrist", gekAm: "gekündigt am", endet: "läuft bis", bezahltAm: "bezahlt am" };
   var REG = { rechnung: "Rechnungen", abo: "Abos & Fixkosten", einnahme: "Einnahmen", topf: "Budget", kk: "Krankenkasse", ziel: "Sparziele" };
   function exportPending() {
     var list = getPending(), ch = getChanges(), chl = Object.keys(ch).map(function (k) { return ch[k]; }).filter(function (x) { return !x.exportedAt; });
@@ -1112,7 +1139,7 @@
     _export(list, function () { var c = getChanges(), now = new Date().toISOString(); Object.keys(c).forEach(function (k) { c[k].exportedAt = c[k].exportedAt || now; }); localStorage.setItem(CHG, JSON.stringify(c)); }, chl);
   }
   function _export(list, after, chl) {
-    var out = { typ: "finanzplaner-eintraege", version: 1, erstellt: new Date().toISOString(), hinweis: "Wird beim nächsten Update in Finanzen.xlsx übernommen und danach gelöscht.",
+    var out = { typ: "finanzplaner-eintraege", version: 1, erstellt: new Date().toISOString(), hinweis: "Nur Eingaben aus der App (keine Belege). Wird beim nächsten Update in Finanzen.xlsx übernommen und danach gelöscht.",
       eintraege: list.map(function (p) {
         var f = p.f, row = p.t === "rechnung" ? { "Absender": f.name, "Betrag in CHF": f.betrag, "fällig am": f.datum, "Status": f.status, "Kategorie": f.kategorie, "Quelle": f.quelle }
           : p.t === "abo" ? { "Name": f.name, "Kategorie": f.kategorie, "Betrag": f.betrag, "Rhythmus": f.rhythmus, "Kosten pro Jahr": f.betrag != null && factor(f.rhythmus) ? f.betrag * factor(f.rhythmus) : null, "nächste Verlängerung": f.datum, "Kündigungsfrist": f.frist, "Quelle": f.quelle }
@@ -1122,10 +1149,10 @@
           : { "Bezeichnung": f.name, "Betrag": f.betrag, "Rhythmus": f.rhythmus, "Datum": f.datum, "Quelle": f.quelle };
         return { id: p.id, blatt: p.bereich === "firma" && /rechnung|abo|einnahme/.test(p.t) ? "Firma bomela" : REG[p.t], art: p.bereich === "firma" && /rechnung|abo|einnahme/.test(p.t) ? { rechnung: "Rechnung", abo: "Abo", einnahme: "Einnahme" }[p.t] : undefined, bereich: p.bereich, erfasst: p.createdAt, werte: row };
       }),
-      aenderungen: (chl || []).map(function (x) { var q = x.key.split("|"); return { blatt: { kk: "Krankenkasse", abo: "Abos & Fixkosten", ziel: "Sparziele", rechnung: "Rechnungen", einnahme: "Einnahmen" }[q[0]], eintrag: x.info || q[1], betrag: q[2], feld: { status: "Status", check: "Abo-Check", gespart: "Gespart", betrag: "Betrag", faellig: "fällig am", verl: "nächste Verlängerung", rhythmus: "Rhythmus" }[x.feld] || x.feld, neuer_wert: x.wert, geaendert: x.at }; }) };
+      aenderungen: (chl || []).map(function (x) { var q = x.key.split("|"); return { blatt: { kk: "Krankenkasse", abo: "Abos & Fixkosten", ziel: "Sparziele", rechnung: "Rechnungen", einnahme: "Einnahmen" }[q[0]], eintrag: x.info || q[1], betrag: q[2], feld: FELD[x.feld] || x.feld, neuer_wert: x.wert, geaendert: x.at }; }) };
     var name = "Finanzen-Neu-" + iso(today()) + "-" + String(new Date().getHours()).padStart(2, "0") + String(new Date().getMinutes()).padStart(2, "0") + ".json";
     var blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
-    function done() { after(); var now = new Date().toISOString(); setPending(getPending().map(function (p) { p.exportedAt = p.exportedAt || now; return p; })); load(); render(); }
+    function done() { after(); sheetClose(); var now = new Date().toISOString(); setPending(getPending().map(function (p) { p.exportedAt = p.exportedAt || now; return p; })); load(); render(); }
     var file = null; try { file = new File([blob], name, { type: "application/json" }); } catch (e) { }
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
       navigator.share({ files: [file], title: name }).then(function () { done(); toast("✓ Gesichert. Ordner: iCloud Drive → Finanzen"); }).catch(function () { });
@@ -1134,6 +1161,118 @@
     var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     done(); toast("✓ Datei erstellt. Bitte in iCloud Drive → Finanzen ablegen.");
+  }
+
+  /* ---------------- Eintrag öffnen & bearbeiten ---------------- */
+  function itemId(key) { return "it-" + hashStr(String(key || "")); }
+  function clipK(k) {
+    return BELEGE[k] ? '<button class="chip clip" data-act="beleg" data-key="' + esc(k) + '">📎 Beleg</button>'
+      : '<button class="chip clip add" data-act="attach" data-key="' + esc(k) + '">＋ Beleg</button>';
+  }
+  function findItem(t, key) { return (t === "rechnung" ? D.rechnungen : D.abos).filter(function (x) { return x._key === key; })[0] || null; }
+  function flashItem(key) {
+    var el = document.getElementById(itemId(key)); if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  }
+  function openItem(t, key, noEdit) {
+    var reg = t === "rechnung" ? "rech" : "abos", it = findItem(t, key);
+    regState[reg].q = ""; regState[reg].f = "alle";
+    if (it && !inF(it)) setFilter("alle"); else render();
+    setTab(reg);
+    setTimeout(function () { flashItem(key); if (!noEdit && it) setTimeout(function () { openEdit(t, key); }, 420); }, 60);
+  }
+  var EDF = {
+    rechnung: [["betrag", "Betrag in CHF", "num"], ["faellig", "Fällig am", "date"], ["status", "Status", "sel", ["offen", "bezahlt", "prüfen"]], ["bezahltAm", "Bezahlt am (falls du es weisst)", "date", "", "payf"]],
+    abo: [["status", "Status", "sel", ["läuft", "gekündigt"]], ["gekAm", "Gekündigt am", "date", "", "gekf"], ["endet", "Läuft noch bis (letzter Tag, falls bekannt)", "date", "", "gekf"],
+      ["betrag", "Betrag in CHF", "num"], ["rhythmus", "Rhythmus", "sel", ["monatlich", "quartalsweise", "halbjährlich", "jährlich"]], ["verl", "Nächste Verlängerung", "date", "", "runf"], ["frist", "Kündigungsfrist", "text", "z.B. 3 Monate", "runf"]]
+  };
+  var editCtx = null;
+  function curVal(it, t, f) {
+    if (t === "abo" && f === "status") return aktiv(it) ? "läuft" : "gekündigt";
+    var v = it[f]; if (v == null) return ""; if (f === "betrag") return String(v); return String(v);
+  }
+  function editToggle() {
+    var st = $("#fix-body [name=status]"); if (!st) return;
+    $$("#fix-body .gekf").forEach(function (el) { el.style.display = st.value === "gekündigt" ? "" : "none"; });
+    $$("#fix-body .runf").forEach(function (el) { el.style.display = st.value === "gekündigt" ? "none" : ""; });
+    $$("#fix-body .payf").forEach(function (el) { el.style.display = st.value === "bezahlt" ? "" : "none"; });
+  }
+  function openEdit(t, key, gek) {
+    var it = findItem(t, key); if (!it) { toast("Eintrag nicht gefunden."); return; }
+    editCtx = { t: t, key: key, it: it };
+    var name = t === "rechnung" ? it.absender : it.name;
+    $("#fix-t").textContent = name;
+    $("#fix-info").textContent = (t === "rechnung" ? "Rechnung" : "Abo / Fixkosten") + (it.quelle ? " · Quelle: " + it.quelle : "");
+    var F = EDF[t].map(function (f) {
+      var cur = curVal(it, t, f[0]), val = cur;
+      if (gek && f[0] === "status") val = "gekündigt";
+      if (gek && f[0] === "gekAm" && !cur) val = iso(today());
+      var inp;
+      if (f[2] === "sel") { var opts = f[3].slice(); if (cur && opts.indexOf(cur) < 0) opts.unshift(cur); inp = '<select name="' + f[0] + '" data-o="' + esc(cur) + '">' + opts.map(function (o) { return "<option" + (o === val ? " selected" : "") + ">" + esc(o) + "</option>"; }).join("") + "</select>"; }
+      else inp = '<input name="' + f[0] + '" data-o="' + esc(cur) + '" value="' + esc(val) + '"' + (f[2] === "date" ? ' type="date"' : f[2] === "num" ? ' inputmode="decimal" placeholder="0.00"' : ' placeholder="' + esc(f[3] || "") + '"') + ">";
+      return '<label class="fld' + (f[4] ? " " + f[4] : "") + '"><span>' + f[1] + "</span>" + inp + "</label>";
+    }).join("");
+    var hint = t === "abo" ? '<p class="mini">Gekündigte Abos zählen nicht mehr zu deinen Fixkosten. Kündigen selbst machst du beim Anbieter.</p>' : '<p class="mini">Bezahlt markierte Rechnungen verschwinden aus «offen» und «überfällig».</p>';
+    $("#fix-body").innerHTML = F + hint + '<button class="btn primary" data-act="editsave">Speichern</button><button class="btn ghost" data-act="close">Abbrechen</button>';
+    var st = $("#fix-body [name=status]"); if (st) st.addEventListener("change", editToggle);
+    editToggle();
+    sheetOpen("#fixsheet");
+  }
+  function saveEdit() {
+    var c = editCtx; if (!c) return;
+    var name = c.t === "rechnung" ? c.it.absender : c.it.name, n = 0, gekNow = false;
+    $$("#fix-body [name]").forEach(function (el) {
+      var o = el.dataset.o || "", v = el.value.trim();
+      if (el.closest(".fld").style.display === "none") return;
+      if (el.name === "betrag") { if (!v) return; var a = parseAmount(v); if (a == null) return; if (o && Math.abs(a - parseFloat(o)) < 0.005) return; setChange(c.key, "betrag", a, name); n++; return; }
+      if (v === o) return;
+      if (el.name === "status" && v === "gekündigt") gekNow = true;
+      setChange(c.key, el.name, v, name); n++;
+    });
+    sheetClose();
+    if (!n) { toast("Nichts geändert."); return; }
+    var reg = c.t === "rechnung" ? "rech" : "abos";
+    load(); render(); setTab(reg);
+    setTimeout(function () { flashItem(c.key); }, 60);
+    toast(gekNow ? "✂︎ Als gekündigt eingetragen. Mit «Sichern» kommt es in Finanzen.xlsx." : "✓ Gespeichert. Mit «Sichern» kommt es in Finanzen.xlsx.");
+  }
+
+  /* ---------------- Was noch nicht gesichert ist ---------------- */
+  var TYPL = { rechnung: "Rechnung", abo: "Abo", einnahme: "Einnahme", kk: "Krankenkasse", ziel: "Sparziel", topf: "Budget-Topf" };
+  function showVal(feld, v) {
+    if (feld === "check") return v ? "🤔 kündigen?" : "✓ brauche ich";
+    if (v === "" || v == null) return "(leer)";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(v))) return dCH(fromIso(v));
+    if (feld === "betrag" || feld === "gespart") return chf(v);
+    return String(v);
+  }
+  function unsavedGroups() {
+    var C = getChanges(), G = {}, order = [];
+    Object.keys(C).filter(function (k) { return !C[k].exportedAt; }).sort(function (a, b) { return (C[a].at || "").localeCompare(C[b].at || ""); }).forEach(function (k) {
+      var x = C[k]; if (!G[x.key]) { G[x.key] = { key: x.key, info: x.info, ks: [], parts: [] }; order.push(x.key); }
+      G[x.key].ks.push(k); G[x.key].parts.push((FELD[x.feld] || x.feld) + " → " + showVal(x.feld, x.wert));
+    });
+    return order.map(function (k) { return G[k]; });
+  }
+  function unsaved() { return getPending().filter(function (p) { return !p.exportedAt; }).length + unsavedGroups().length; }
+  function openPendList() {
+    var P = getPending().filter(function (p) { return !p.exportedAt; });
+    var rows = P.map(function (p) {
+      return '<li><div class="pl-t"><b>' + esc(p.f.name) + "</b><small>Neuer Eintrag · " + TYPL[p.t] + (p.f.betrag != null ? " · " + chf(p.f.betrag) : "") + " · erfasst " + dCH(new Date(p.createdAt)) + "</small></div>" +
+        '<div class="pl-a"><button data-act="pendgo" data-t="' + p.t + '" data-key="' + esc(pendKey(p.t, p.f.name, p.f.betrag)) + '">Ansehen</button><button data-act="delp2" data-id="' + esc(p.id) + '">Verwerfen</button></div></li>';
+    }).concat(unsavedGroups().map(function (g) {
+      var q = g.key.split("|"), t = q[0];
+      return '<li><div class="pl-t"><b>' + esc(g.info || q[1]) + "</b><small>Änderung · " + (TYPL[t] || t) + " · " + esc(g.parts.join(", ")) + "</small></div>" +
+        '<div class="pl-a"><button data-act="pendgo" data-t="' + t + '" data-key="' + esc(g.key) + '">Ansehen</button><button data-act="undochg" data-k="' + esc(g.ks.join("\n")) + '">Rückgängig</button></div></li>';
+    }));
+    $("#fix-t").textContent = "Noch nicht in Finanzen.xlsx";
+    $("#fix-info").textContent = "";
+    $("#fix-body").innerHTML = (rows.length ? '<ul class="pendlist">' + rows.join("") + "</ul>" : '<div class="empty">Alles gesichert ✓</div>') +
+      '<div class="explain"><b>Was heisst «Sichern»?</b> Hier sind nur deine <b>Eingaben in der App</b> (neue Einträge, «bezahlt», «gekündigt», ergänzte Angaben). <b>Belege (📎 Fotos/PDFs) gehören nicht dazu</b>: die bleiben nur auf diesem Gerät und werden nirgends gespeichert.<br><br>' +
+      'Beim Sichern entsteht eine kleine Datei «Finanzen-Neu-….json». Leg sie in <b>iCloud Drive → Finanzen</b> ab. Beim nächsten Update übertrage ich sie in Finanzen.xlsx (nichts wird überschrieben) und lösche danach nur diese kleine Datei.</div>' +
+      (rows.length ? '<button class="btn primary" data-act="export">Jetzt sichern</button>' : "") + '<button class="btn ghost" data-act="close">Schliessen</button>';
+    sheetOpen("#fixsheet");
   }
 
   /* ---------------- boot ---------------- */

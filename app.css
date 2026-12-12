@@ -319,3 +319,30 @@ details.bd .mini{margin:8px 2px}
 .gh2{display:flex;justify-content:space-between;font-size:14px;color:var(--ink-2)}
 .gh2 b{color:var(--ink);font-family:var(--serif);font-size:16px}
 .gbar.big{height:14px}
+
+/* ---------- antippen, bearbeiten, gekündigt (12.12.) ---------- */
+.due li[data-act]{cursor:pointer;border-radius:14px;transition:background .2s}
+.due li[data-act]:hover,.due li[data-act]:active{background:var(--beige)}
+.due .amt .go{display:inline-block;margin-left:8px;color:var(--ink-3);font-family:var(--sans);font-size:18px;vertical-align:-1px}
+.btn.slim{padding:10px;font-size:13.5px}
+.banner.pend[data-act]{cursor:pointer}
+.banner.pend u{text-underline-offset:2px}
+.item.ended{background:linear-gradient(160deg,#f6f1ea,var(--cream))}
+.item.ended .ttl{color:var(--ink-2)}
+.item.ended .amt{color:var(--ink-3);text-decoration:line-through;text-decoration-thickness:1px}
+.item.ended .amt small{text-decoration:none}
+.item.paid .amt{color:var(--ink-2)}
+.kkseg .gekbtn{border-color:var(--wine-soft);color:var(--wine)}
+.kkseg button[data-act=edit]{border-style:dashed}
+@keyframes flash{0%,100%{box-shadow:var(--shadow)}25%,70%{box-shadow:0 0 0 3px var(--wine),var(--shadow)}}
+.item.flash{animation:flash 1.8s ease 1}
+.pendlist{list-style:none;margin:4px 0 12px;padding:0}
+.pendlist li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--sand)}
+.pendlist li:first-child{border-top:0}
+.pl-t{min-width:0}
+.pl-t b{display:block;font-size:14.5px}
+.pl-t small{display:block;font-size:12px;color:var(--ink-2);margin-top:2px;line-height:1.35}
+.pl-a{display:flex;gap:5px;flex-shrink:0}
+.pl-a button{border:1px solid var(--sand-2);background:transparent;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:650;color:var(--wine);cursor:pointer}
+.explain{background:var(--beige);border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.5;color:var(--ink-2);margin:6px 0 4px}
+.explain b{color:var(--ink)}
