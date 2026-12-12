@@ -321,7 +321,7 @@ details.bd .mini{margin:8px 2px}
 .gbar.big{height:14px}
 
 /* ---------- antippen, bearbeiten, gekündigt (12.12.) ---------- */
-.due li[data-act]{cursor:pointer;border-radius:14px;transition:background .2s}
+.due li[data-act]{cursor:pointer;transition:background .2s}
 .due li[data-act]:hover,.due li[data-act]:active{background:var(--beige)}
 .due .amt .go{display:inline-block;margin-left:8px;color:var(--ink-3);font-family:var(--sans);font-size:18px;vertical-align:-1px}
 .btn.slim{padding:10px;font-size:13.5px}
@@ -346,3 +346,19 @@ details.bd .mini{margin:8px 2px}
 .pl-a button{border:1px solid var(--sand-2);background:transparent;border-radius:999px;padding:5px 10px;font-size:12px;font-weight:650;color:var(--wine);cursor:pointer}
 .explain{background:var(--beige);border-radius:14px;padding:12px 14px;font-size:13px;line-height:1.5;color:var(--ink-2);margin:6px 0 4px}
 .explain b{color:var(--ink)}
+
+/* ---------- Übersicht klarer (12.12.) ---------- */
+.due li.grp{display:block;padding:12px 2px 2px;border-top:0;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.due li.grp.bad{color:var(--bad)}
+.due li.grp+li{border-top:0}
+.due li.grp:first-child{padding-top:0}
+.legend li .cnt{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--beige);color:var(--ink-2);font-size:10.5px;font-weight:700;margin-left:4px}
+.legend li .chev{display:inline-block;margin-left:6px;color:var(--ink-3);transition:transform .2s}
+.legend li.open{background:var(--beige)}
+.legend li.open .chev{transform:rotate(90deg)}
+.legend li.catx{display:block;padding:2px 0 8px 21px;cursor:default;background:none}
+.catx button{display:flex;justify-content:space-between;gap:10px;width:100%;border:0;background:none;text-align:left;padding:7px 8px 7px 10px;border-left:3px solid var(--c);border-radius:0 10px 10px 0;font-size:13px;color:var(--ink);cursor:pointer;margin-top:3px}
+.catx button:hover{background:var(--beige)}
+.catx small{display:block;font-size:10.5px;color:var(--ink-3);font-weight:500}
+.catx .num{text-align:right;white-space:nowrap;font-family:var(--serif)}
+.chip.cat{background:var(--cream);border:1px solid var(--sand-2);box-shadow:inset 3px 0 0 var(--c)}
