@@ -212,7 +212,7 @@
       ],
       einnahmen: [
         { name: "Lohn", betrag: 5200, rhythmus: "monatlich", datum: o(14), quelle: Q, bereich: "privat" },
-        { name: "Amazon KDP", betrag: 120, rhythmus: "monatlich", datum: o(-11), quelle: Q, bereich: "privat" },
+        { name: "Nebenverdienst", betrag: 120, rhythmus: "monatlich", datum: o(-11), quelle: Q, bereich: "privat" },
         { name: "Auftrag Kundin (Firma)", betrag: 1200, rhythmus: "einmalig", datum: o(-30), quelle: Q, bereich: "firma" }
       ],
       steuern: [
@@ -518,7 +518,7 @@
     var st = regState.firma;
     return D.firma.filter(function (f) { if (st.f !== "alle" && norm(f.art).indexOf(st.f) < 0) return false; return match(st.q, [f.art, f.name, f.kategorie, f.quelle, f.status]); }).map(function (f) {
       var d = fromIso(f.datum), inc = /einnahm|ertrag|honorar|auftrag/.test(norm(f.art));
-      return '<div class="item"><div class="av" style="background:#6a5ad0">' + esc(initials(f.name)) + "</div>" +
+      return '<div class="item"><div class="av" style="background:#8d7be8">' + esc(initials(f.name)) + "</div>" +
         '<div><div class="ttl">' + esc(f.name) + '</div><div class="meta">' + chip(f.art || "prüfen", "firm") + pendChip(f) + clip(/einnahm|ertrag|honorar|auftrag/.test(norm(f.art)) ? "einnahme" : /abo|fix|lizenz|vertrag/.test(norm(f.art)) ? "abo" : "rechnung", f.name, f.betrag) + (f.status ? chip(f.status) : "") + (f.rhythmus ? "<span>" + esc(f.rhythmus) + "</span>" : "") + (d ? "<span>" + dCH(d) + "</span>" : "") + "</div>" + srcLine(f.quelle) + "</div>" +
         '<div class="amt num"' + (inc ? ' style="color:var(--good)">+ ' : ">") + chf(f.betrag) + "</div></div>";
     });
@@ -931,7 +931,7 @@
     var item = function (go, ic, t, sub) { return '<button class="menu-i" data-go="' + go + '"><span class="mi">' + ic + '</span><span><b>' + t + "</b><small>" + sub + '</small></span><span class="chev">›</span></button>'; };
     return '<div class="reg-head"><h2>Mehr</h2></div><div class="menu">' +
       item("geld", "⚖︎", "Geht\u2019s auf?", "Reicht das Geld in den nächsten 6 Monaten?") +
-      item("ein", "📈", "Einnahmen", "Lohn, Amazon KDP und mehr") +
+      item("ein", "📈", "Einnahmen", "Lohn, Taggelder und mehr") +
       item("tax", "🧾", "Steuern 2026", ok + " von " + c.tax.length + " Unterlagen vorhanden") +
       item("firma", "💼", "Firma bomela", "Einnahmen, Ausgaben, Ergebnis") +
       item("check", "🔎", "Prüfen", mc ? mc + " Einträge brauchen Angaben" : "alles vollständig") +
