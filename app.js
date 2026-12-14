@@ -518,7 +518,7 @@
     var st = regState.firma;
     return D.firma.filter(function (f) { if (st.f !== "alle" && norm(f.art).indexOf(st.f) < 0) return false; return match(st.q, [f.art, f.name, f.kategorie, f.quelle, f.status]); }).map(function (f) {
       var d = fromIso(f.datum), inc = /einnahm|ertrag|honorar|auftrag/.test(norm(f.art));
-      return '<div class="item"><div class="av" style="background:#8d7be8">' + esc(initials(f.name)) + "</div>" +
+      return '<div class="item"><div class="av" style="background:#6a5ad0">' + esc(initials(f.name)) + "</div>" +
         '<div><div class="ttl">' + esc(f.name) + '</div><div class="meta">' + chip(f.art || "prüfen", "firm") + pendChip(f) + clip(/einnahm|ertrag|honorar|auftrag/.test(norm(f.art)) ? "einnahme" : /abo|fix|lizenz|vertrag/.test(norm(f.art)) ? "abo" : "rechnung", f.name, f.betrag) + (f.status ? chip(f.status) : "") + (f.rhythmus ? "<span>" + esc(f.rhythmus) + "</span>" : "") + (d ? "<span>" + dCH(d) + "</span>" : "") + "</div>" + srcLine(f.quelle) + "</div>" +
         '<div class="amt num"' + (inc ? ' style="color:var(--good)">+ ' : ">") + chf(f.betrag) + "</div></div>";
     });
