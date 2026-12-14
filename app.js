@@ -631,6 +631,8 @@
       else if (t.dataset.act === "sheet") sheet(true);
       else if (t.dataset.act === "close") sheet(false);
       else if (t.dataset.act === "pick") $("#file").click();
+      else if (t.dataset.act === "umzugexp") umzugExport();
+      else if (t.dataset.act === "umzugimp") $("#umzug-file").click();
       else if (t.dataset.act === "add") openAdd();
       else if (t.dataset.act === "addtopf") { addType = "topf"; openAdd(); }
       else if (t.dataset.act === "addkk") { addType = "kk"; openAdd(); }
@@ -1180,6 +1182,44 @@
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     done(); toast("✓ Datei erstellt. Bitte in iCloud Drive → Finanzen ablegen.");
   }
+
+
+  /* ---------------- Übertragen auf ein neues Icon / Gerät ---------------- */
+  function b64FromBlob(b) { return new Promise(function (res) { var r = new FileReader(); r.onload = function () { res(String(r.result).split(",")[1] || ""); }; r.onerror = function () { res(""); }; r.readAsDataURL(b); }); }
+  function blobFromB64(d, type) { var bin = atob(d), a = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type: type || "application/octet-stream" }); }
+  function umzugExport() {
+    var ls = {};
+    for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (/^fp-/.test(k) && k !== "fp-lock-v1") ls[k] = localStorage.getItem(k); }
+    var all = idbDo("readonly", function (st) { var out = []; var c = st.openCursor(); c.onsuccess = function () { var cur = c.result; if (cur) { out.push({ k: cur.key, v: cur.value }); cur.continue(); } }; return { get result() { return out; } }; }).catch(function () { return []; });
+    all.then(function (rows) {
+      return Promise.all((rows || []).map(function (r) { return b64FromBlob(r.v.blob).then(function (d) { return { k: r.k, name: r.v.name, type: r.v.type, addedAt: r.v.addedAt, data: d }; }); }));
+    }).then(function (bel) {
+      var out = { typ: "finanzplaner-uebertragung", version: 1, erstellt: new Date().toISOString(), hinweis: "Nur zum Übertragen auf ein neues App-Icon. Nach dem Laden kannst du diese Datei löschen.", speicher: ls, belege: bel };
+      var name = "Finanzen-Uebertragung-" + iso(today()) + ".json";
+      var blob = new Blob([JSON.stringify(out)], { type: "application/json" }), file = null;
+      try { file = new File([blob], name, { type: "application/json" }); } catch (e) { }
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: name }).then(function () { toast("✓ Übertragung gesichert (" + bel.length + " Belege). Jetzt im neuen Icon laden."); }).catch(function () { });
+        return;
+      }
+      var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      toast("✓ Übertragungsdatei erstellt (" + bel.length + " Belege).");
+    });
+  }
+  function umzugImport(file) {
+    var r = new FileReader();
+    r.onload = function () {
+      var o; try { o = JSON.parse(r.result); } catch (e) { return toast("Diese Datei kann ich nicht lesen."); }
+      if (!o || o.typ !== "finanzplaner-uebertragung") return toast("Das ist keine Übertragungsdatei. Bitte «Finanzen-Uebertragung-….json» wählen.");
+      Object.keys(o.speicher || {}).forEach(function (k) { if (/^fp-/.test(k) && k !== "fp-lock-v1") localStorage.setItem(k, o.speicher[k]); });
+      var bel = o.belege || [];
+      Promise.all(bel.map(function (b) { return belegPut(b.k, { name: b.name, type: b.type, blob: blobFromB64(b.data, b.type), addedAt: b.addedAt }); }))
+        .catch(function () { }).then(belegIndex).then(function () { load(); render(); sheetClose(); toast("✓ Alles übernommen (" + bel.length + " Belege). Code-Sperre bitte neu einstellen."); });
+    };
+    r.readAsText(file);
+  }
+  document.addEventListener("change", function (e) { if (e.target && e.target.id === "umzug-file" && e.target.files[0]) { umzugImport(e.target.files[0]); e.target.value = ""; } });
 
   /* ---------------- Eintrag öffnen & bearbeiten ---------------- */
   function itemId(key) { return "it-" + hashStr(String(key || "")); }
