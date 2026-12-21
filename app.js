@@ -272,6 +272,13 @@
     var stored = null;
     try { stored = JSON.parse(localStorage.getItem(STORE) || "null"); } catch (e) { }
     var emb = window.FP_EMBED || null;
+    if (!emb && window.FP_EMBED_XLSX && typeof XLSX !== "undefined") {
+      try {
+        var at = window.FP_EMBED_AT ? new Date(window.FP_EMBED_AT) : today();
+        emb = fromWorkbook(XLSX.read(window.FP_EMBED_XLSX, { type: "base64", cellDates: true }), at);
+        emb.meta.source = "Finanzen.xlsx (fest eingebaut)"; emb.meta.builtAt = window.FP_EMBED_AT || "";
+      } catch (e) { emb = null; }
+    }
     if (emb && stored && stored.meta && emb.meta && (stored.meta.importedAt || "") > (emb.meta.builtAt || "")) RAW = stored;
     else RAW = emb || stored || demo();
     D = RAW._demoExpanded ? JSON.parse(JSON.stringify(RAW)) : expand(RAW);

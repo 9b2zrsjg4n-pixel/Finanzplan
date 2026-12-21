@@ -1,4 +1,4 @@
-const CACHE = "finanzen-5126cb058a";
+const CACHE = "finanzen-b22ee1b5b4";
 const ASSETS = ["./", "index.html", "app.css", "app.js", "xlsx.mini.min.js", "manifest.webmanifest", "icons/finanzen-180.png", "icons/finanzen-192.png", "icons/finanzen-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
