@@ -1,2 +1,2 @@
-{"name":"Finanzen","short_name":"Finanzen","start_url":"./","scope":"./","display":"standalone","background_color":"#f5ece1","theme_color":"#f5ece1","lang":"de-CH",
- "icons":[{"src":"icons/icon-192.png","sizes":"192x192","type":"image/png"},{"src":"icons/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+{"name":"Finanzen","short_name":"Finanzen","start_url":"./","scope":"./","display":"standalone","background_color":"#fbf6f7","theme_color":"#fbf6f7","lang":"de-CH",
+ "icons":[{"src":"icons/finanzen-192.png","sizes":"192x192","type":"image/png"},{"src":"icons/finanzen-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}

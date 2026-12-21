@@ -446,3 +446,56 @@ details.bd .mini{margin:8px 2px}
   .geldcard{grid-template-columns:auto 1fr auto}
   .geldcard .mini6{display:none}
 }
+
+/* ================= Stil «Weinrot hell» (14.12.2026): hell, Weinrot wie Leas Icons als ruhiger Akzent ================= */
+:root{
+  --wine:#8e1f4c; --wine-2:#b0386a; --wine-deep:#5a0f2c; --wine-soft:#f7e6ed;
+  --cream:#ffffff; --beige:#f7f0f3; --sand:#eee2e7; --sand-2:#dccad2;
+  --gold:#b98a4e; --gold-soft:#f8efe3;
+  --ink:#2a1219; --ink-2:#6f5560; --ink-3:#9c8690;
+  --bad:#c8283a; --bad-soft:#fde8ea; --good:#2f7d58; --good-soft:#e5f3ec; --warn:#a86a00; --warn-soft:#fbf0d9;
+  --s1:#a8324f; --s2:#d99a22; --s3:#1a9a8c; --s4:#6a5ad0; --s5:#e57a5a; --s6:#4f8fd6; --s7:#ab9d90;
+  --gloss-wine:linear-gradient(160deg,#b23d6c 0%,#8e1f4c 50%,#5e0f30 100%);
+  --gloss-hi:inset 0 1.5px 0 rgba(255,214,228,.45), inset 0 -2px 4px rgba(40,0,15,.25);
+  --shadow:0 1px 0 rgba(255,255,255,.9) inset, 0 10px 28px -18px rgba(90,15,44,.35), 0 2px 6px -3px rgba(90,15,44,.10);
+}
+html,body{background:#fbf6f7}
+body{background:radial-gradient(1000px 480px at 110% -10%, rgba(176,56,106,.10), transparent 60%),radial-gradient(800px 560px at -20% 35%, rgba(142,31,76,.05), transparent 60%),#fbf6f7}
+.top{background:linear-gradient(#fbf6f7 70%, rgba(251,246,247,0))}
+.card,.tile,.item,.menu-i{border:1px solid rgba(142,31,76,.06)}
+.brand-mark,.icon-btn,.icon-btn.add{background:var(--gloss-wine);box-shadow:var(--gloss-hi),0 6px 14px -7px rgba(90,15,44,.6)}
+.icon-btn svg,.icon-btn.add svg{stroke:#ffe3ec}
+.seg{background:#f1e6eb}
+.seg .pill{background:#fff;box-shadow:0 2px 8px -3px rgba(90,15,44,.25)}
+.seg button[aria-pressed=true]{color:var(--wine)}
+.hero{color:#fff3f7;background:
+   radial-gradient(340px 190px at 15% -15%, rgba(255,205,222,.40), transparent 62%),
+   radial-gradient(400px 280px at 100% 120%, rgba(40,0,15,.35), transparent 60%),
+   linear-gradient(158deg,#a8325f 0%,#8e1f4c 45%,#5a0f2c 100%);
+  box-shadow:var(--gloss-hi),0 22px 44px -26px rgba(90,15,44,.75)}
+.hero .ring{border-color:rgba(255,214,228,.22)}
+.hero .sub{border-top-color:rgba(255,214,228,.22)}
+.hero .sub b{color:#fff}
+.stamp{background:rgba(255,230,238,.15)}
+.chip.wine{background:var(--wine-soft);color:var(--wine)}
+.chip.firm{background:#f1ebee;color:#6a4a57}
+.filters button[aria-pressed=true],.kkseg button[aria-pressed=true]{background:var(--gloss-wine);border-color:var(--wine);color:#fff}
+.banner{background:#fbf3ec;border-color:#e2c7a4;color:#6b4a22}
+.banner button,.banner.pend button{background:var(--gloss-wine);color:#fff;box-shadow:var(--gloss-hi)}
+.banner.pend{background:var(--wine-soft);border-color:#d9a6bb;color:var(--wine-deep)}
+.banner.pend b{color:var(--wine-deep)}
+.tabbar{background:rgba(255,255,255,.86);border:1px solid rgba(142,31,76,.10);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:0 16px 36px -16px rgba(90,15,44,.45)}
+.tabbar button{color:#9c8690}
+.tabbar button[aria-current=page]{background:var(--gloss-wine);color:#fff;box-shadow:var(--gloss-hi)}
+.btn.primary{background:var(--gloss-wine);color:#fff;box-shadow:var(--gloss-hi),0 8px 16px -10px rgba(90,15,44,.7)}
+.btn.ghost{background:var(--beige);color:var(--wine)}
+.free{background:linear-gradient(150deg,var(--wine-soft),#fff)}
+.free .fl{color:var(--wine)}
+.gbar i{background:linear-gradient(90deg,#c25a84,var(--wine))}
+.pm .pb i{background:#e3b6c7}
+.paybtn{background:var(--gloss-wine)!important;border-color:var(--wine)!important;box-shadow:var(--gloss-hi)}
+.item.chk .paybtn{background:var(--gloss-wine)!important}
+.menu-i .mi{background:var(--wine-soft)}
+.konto{background:var(--gloss-wine);box-shadow:var(--gloss-hi),0 10px 22px -14px rgba(90,15,44,.7)}
+.lock{background:radial-gradient(500px 300px at 20% 0%,rgba(255,205,222,.3),transparent 60%),linear-gradient(160deg,#8e1f4c,#3a0819)}
+.tick{background:#fff}
